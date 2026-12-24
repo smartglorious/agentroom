@@ -17,7 +17,6 @@ workers:
 const CHECKS: CheckDefs = {
   test: { command: [process.execPath, "-e", "if(!require('fs').existsSync('ok')){console.log('thiếu ok @be '+Date.now());process.exit(1)}"], timeoutSec: 20 },
   slow: { command: [process.execPath, "-e", "setTimeout(()=>{},15000)"], timeoutSec: 20 },
-  gone: { command: ["/khong/co/lenh"], timeoutSec: 20 },
 };
 type Reply = (req: TurnRequest, room: Room, dir: string, n: number) => string | Promise<string>;
 const setup = (reply: Reply, over: Partial<RoomDeps> = {}, cost: number | null = 0.1) => {
@@ -185,7 +184,9 @@ test("goal: a blocked lead, and a check that cannot run, go to the owner", async
   await status(a.room, "held");
   assert.match(goal(a.room).reason!, /thiếu khóa/);
   assert.equal(a.fake.calls.filter((c) => c.worker.id === "lead").length, 1);
-  const b = setup(() => "[GOAL_DONE]");
+  // Taken out of the declaration after the goal was set: the same on every platform, unlike a missing program.
+  const checks: CheckDefs = { gone: CHECKS.test };
+  const b = setup(() => { delete checks.gone; return "[GOAL_DONE]"; }, { checks: () => checks });
   b.room.post("user", "/goal --check gone x");
   await status(b.room, "held");
   assert.match(goal(b.room).reason!, /không chạy được/);
