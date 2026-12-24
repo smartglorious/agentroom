@@ -2,7 +2,7 @@
 
 Mỗi phiên bản có một mục ở đây **và** README được cập nhật cho khớp (bản cài `.vsix`, bảng tính năng, danh sách tài liệu, settings). `test/readme.test.ts` kiểm tra điều này.
 
-## Chưa phát hành
+## 0.15.0
 - **Sửa lỗi khi dừng phòng ở chế độ `durable`:** lần phục hồi hẹn giờ đang đọc SQLite lúc cơ sở dữ liệu đóng gây lỗi không ai bắt (`SQLite connection is closed`, thấy ở CI Windows), và có thể đặt lại hẹn giờ sau khi đã dừng. Giờ dừng là dừng hẳn; lỗi phục hồi khi phòng đang chạy được ghi vào danh sách vấn đề.
 - **Kiểm tra nghiệm thu chạy được cho worker trên máy khác** (`hosts:`): lệnh chạy ở máy đó, trong thư mục của worker; mất kết nối không tính là worker trượt. Đã thử qua SSH thật với model giả (`e2e-sshchecks`).
 - **Nghiệm thu task và leo mức model** (`docs/CHECKS.md`). Task có thể mang kiểm tra có tên; `complete_task` chạy chúng và chỉ đánh dấu xong khi đạt. Trượt hai lần thì task lên mức kế tiếp trong `levels`, hết mức thì hỏi người dùng. Lệnh chỉ khai báo được trên máy người dùng: setting `agentroom.checks` hoặc `agentroom-daemon checks`. Không khai báo thì hành vi và danh sách tool gửi cho model không đổi. Đã chạy một lần với Claude thật (`npm run test:live -- checks`: Haiku trượt hai lần, Sonnet làm xong); chưa với VS Code thật hay Windows.
