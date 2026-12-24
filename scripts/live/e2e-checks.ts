@@ -1,4 +1,5 @@
 // A task with an acceptance check, done by REAL Claude: a small model fails twice, the task climbs a level, a larger model finishes it.
+// Then one that cannot pass: its check outlives the turn, there is no level left, and the owner decides.
 // The check lives outside the project and asks for one more thing each time, so the two failures are real and not left to chance.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,8 +43,10 @@ const room = new Room({
   options: { maxAgentHops: 6, contextMessages: 30, memoryBudgetChars: 12000 }, memory: new MemoryStore(root), usage,
   skills: new SkillRegistry(skillSources(ws, join(ws, "nohome"))), skillDrafts: new SkillDrafts(join(root, "skills")), pluginDir: join(root, ".plugin"),
   inspector: new TurnInspector(state, 50),
-  resolveCwd: async () => ws, mcpUrl: (id) => holder.mcp!.urlFor(id), home: join(ws, "nohome"),
-  checks: () => ({ accept: { command: [process.execPath, join(outside, "accept.cjs")], timeoutSec: 30 } }),
+  checkWaitMs: 1500, resolveCwd: async () => ws, mcpUrl: (id) => holder.mcp!.urlFor(id), home: join(ws, "nohome"),
+  checks: () => ({ accept: { command: [process.execPath, join(outside, "accept.cjs")], timeoutSec: 30 },
+    // Never passes, and takes longer than complete_task waits: the result comes by message, after the turn.
+    never: { command: [process.execPath, "-e", "setTimeout(() => { console.error('chữ ký phát hành không hợp lệ (chỉ người dùng ký được)'); process.exit(1); }, 4000)"], timeoutSec: 30 } }),
 });
 holder.mcp = new AgentRoomMcp(room);
 await holder.mcp.start();
@@ -63,14 +66,28 @@ for (let i = 0; i < 100 && room.snapshot().statuses.some((s) => s.state !== "idl
 for (const m of room.snapshot().messages) console.log(`  [${m.from}] ${m.text.replace(/\n/g, " ⏎ ")}`);
 const audit = readFileSync(join(state, "audit.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 const runs = audit.filter((a) => a.event === "check").map((a) => a.status);
-const turns = usage.all();
+const turns = usage.all().filter((t) => t.taskId === task.id);
 for (const t of turns) console.log(`  [turn] ${JSON.stringify(t)}`);
 const end = room.tasks.get(task.id)!;
 check("two failures, then a pass", runs.join() === "failed,failed,passed", runs.join());
 check("the task climbed one level", end.level === "mid" && audit.filter((a) => a.event === "escalate").length === 1, `level=${end.level}`);
 check("the turns ran on the small, then the larger model", turns.length === 2 && /haiku/.test(turns[0].model ?? "") && /sonnet/.test(turns[1].model ?? ""), turns.map((t) => t.model).join(" → "));
 check("done, with the passed check in its result", end.status === "done" && /accept/.test(end.result ?? ""), end.status);
-console.log(`total cost ${turns.reduce((n, t) => n + (t.costUsd ?? 0), 0).toFixed(4)} USD`);
+
+// Second task: background check, no level to climb, so the owner is asked and accepts.
+const t2 = room.createTask("user", { title: "Viết NOTES.md", assignee: "be", level: "mid", checks: ["never"],
+  description: "Tạo file NOTES.md có đúng một dòng: xin chào. Xong thì gọi complete_task. Nếu kiểm tra trượt mà bạn không sửa được bằng cách sửa file, vẫn gọi complete_task lại một lần rồi kết thúc lượt." });
+const until2 = Date.now() + 2 * 60_000;
+const ask = () => room.snapshot().messages.find((m) => m.options && m.taskId === t2.id);
+while (Date.now() < until2 && !ask()) await new Promise((r) => setTimeout(r, 300));
+for (let i = 0; i < 100 && room.snapshot().statuses.some((s) => s.state !== "idle" && s.state !== "error"); i++) await new Promise((r) => setTimeout(r, 300));
+for (const m of room.snapshot().messages.filter((m) => m.taskId === t2.id)) console.log(`  [${m.from}] ${m.text.replace(/\n/g, " ⏎ ")}`);
+check("a slow check reports after the turn and wakes the worker", room.snapshot().messages.some((m) => m.taskId === t2.id && m.text.startsWith("❌")));
+check("out of levels the owner is asked", !!ask() && room.tasks.get(t2.id)!.status !== "done");
+const before = usage.all().length;
+if (ask()) room.answerOption(ask()!.id, "2");
+check("accepting it finishes the task and spends no turn", room.tasks.get(t2.id)!.status === "done" && usage.all().length === before);
+console.log(`total cost ${usage.all().reduce((n, t) => n + (t.costUsd ?? 0), 0).toFixed(4)} USD`);
 room.stopAll();
 holder.mcp.dispose();
 process.exit(failed ? 1 : 0);

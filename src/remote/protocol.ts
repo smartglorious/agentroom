@@ -1,3 +1,4 @@
+import type { CheckDef, CheckResult } from "../core/checks";
 import type { Provider, TurnUsage } from "../core/types";
 
 /**
@@ -72,8 +73,19 @@ export interface TurnMessage {
   pricing?: Record<string, PriceEntry>;
 }
 
+/** Runs one of the owner's acceptance checks in the worker's folder on the host. `abort` with the same id stops it. */
+export interface CheckMessage {
+  t: "check";
+  id: string;
+  worker: Pick<WireWorker, "id" | "worktree">;
+  base: string;
+  name: string;
+  def: CheckDef;
+}
+
 export type HubToRunner =
   | TurnMessage
+  | CheckMessage
   | { t: "approval"; reqId: string; allow: boolean; reason?: string }
   | { t: "abort"; id: string }
   | { t: "mcp-res"; reqId: string; status: number; headers: Record<string, string>; b64: string }
@@ -98,6 +110,7 @@ export type RunnerToHub =
   | { t: "mcp"; id: string; reqId: string; method: string; headers: Record<string, string>; b64: string }
   | { t: "result"; id: string; sessionId?: string; text: string; usage?: TurnUsage; cwd?: string }
   | { t: "error"; id: string; message: string; rateLimit?: boolean; retryAfterMs?: number }
+  | { t: "check-result"; id: string; result: CheckResult }
   | { t: "pong"; n: number }
   | { t: "log"; text: string };
 

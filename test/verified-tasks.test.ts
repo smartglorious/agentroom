@@ -173,7 +173,7 @@ test("verified: a check that cannot run neither passes nor counts against the wo
   assert.equal(room.tasks.get(t.id)!.level, "low");
 });
 
-test("verified: read-only turns and remote workers never run a check", async () => {
+test("verified: a read-only turn never runs a check; a host that cannot be reached is not the worker's failure", async () => {
   let err = "";
   const { room, dir } = setup(async (req, room) => { if (req.worker.id === "be") await room.finishTask("be", room.tasks.list()[0].id, "x").catch((e) => { err = e.message; }); return "[NOOP]"; },
     { test: file("require('fs').writeFileSync('ran','')") });
@@ -182,8 +182,11 @@ test("verified: read-only turns and remote workers never run a check", async () 
   await idle(room);
   assert.match(err, /chỉ-đọc/);
   assert.ok(!existsSync(join(dir, "ran")));
-  assert.throws(() => room.createTask("lead", { title: "x", assignee: "far", checks: ["test"] }), /máy khác/);
-  await assert.rejects(room.finishTask("far", room.tasks.list()[0].id, "x"), /máy khác/);
+  const far = await room.finishTask("far", room.tasks.list()[0].id, "x");
+  assert.equal(far.done, false);
+  assert.match((far as { text: string }).text, /chưa cấu hình kết nối/);
+  assert.equal(room.snapshot().tasks[0].checkFails, 0);
+  assert.ok(!existsSync(join(dir, "ran")), "never runs here instead of on the host");
 });
 
 test("verified: a check is chosen by name only, and unchecked tasks work as before", async () => {

@@ -15,7 +15,7 @@ import type { GuardVerdict, PluginManager } from "./plugins";
 import type { RoomStateStore } from "./store";
 import type { SessionMeta } from "./store";
 import { TaskBoard, type TaskChange } from "./tasks";
-import { FAILS_PER_LEVEL, MAX_CHECKS_PER_TASK, type CheckDefs, type CheckResult, type TaskCheckState, nextLevel, runCheck } from "./checks";
+import { FAILS_PER_LEVEL, MAX_CHECKS_PER_TASK, type CheckDef, type CheckDefs, type CheckResult, type TaskCheckState, nextLevel, runCheck } from "./checks";
 import { ApprovalRequest, ChatMessage, ChoiceSet, HUMAN, Provider, RoomConfig, SYSTEM, TASK_LEVELS, Task, TaskLevel, TaskView, TurnUsage, Worker, WorkerStatus } from "./types";
 import { nextMidnight, UsageStore } from "./usage";
 import { DurableTurnQueue, type ClaimedTurn } from "../storage/turn-queue";
@@ -38,7 +38,10 @@ export interface RoomDeps {
   store: RoomStateStore;
   adapters: Record<Provider, AgentAdapter>;
   /** Runs turns for accounts that live on another machine (see `hosts`). */
-  remote?: AgentAdapter;
+  remote?: AgentAdapter & {
+    /** Runs an acceptance check in the worker's folder on its host. */
+    runCheck?(target: { host: string; base: string; worker: Worker }, name: string, def: CheckDef, signal: AbortSignal): Promise<CheckResult>;
+  };
   scheduler: Scheduler;
   options: RoomOptions;
   memory: MemoryStore;
@@ -183,6 +186,8 @@ export class Room extends EventEmitter<RoomEvents> {
   private checking = new Map<string, { worker: string; abort: AbortController }>();
   private readonly dispatcherId = `room-${randomUUID()}`;
   private recoveryTimer?: NodeJS.Timeout;
+  /** Changes when everything is stopped: a recovery still reading the database then must not start turns or a new timer. */
+  private recoveryEpoch = 0;
   private hybridMemoryInitialized = false;
 
   constructor(private deps: RoomDeps) {
@@ -349,11 +354,24 @@ export class Room extends EventEmitter<RoomEvents> {
   }
 
   /** Rehydrates batches whose process died after dequeueing but before the durable step completed. */
+  /** The timer's own run: nobody awaits it, so a failure is reported here (after a stop the closed database is expected). */
+  private async recoverLater() {
+    const epoch = this.recoveryEpoch;
+    try { await this.recoverDurableTurns(); }
+    catch (e) {
+      if (epoch !== this.recoveryEpoch) return;
+      this.noteIssue({ kind: "error", source: "turn", title: trVi("Không phục hồi được các lượt dang dở"), detail: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
   async recoverDurableTurns(): Promise<number> {
     if (!this.deps.turnQueue) return 0;
     if (this.recoveryTimer) { clearTimeout(this.recoveryTimer); this.recoveryTimer = undefined; }
+    const epoch = this.recoveryEpoch;
     let restored = 0;
-    for (const turn of await this.deps.turnQueue.recoverable()) {
+    const turns = await this.deps.turnQueue.recoverable();
+    if (epoch !== this.recoveryEpoch) return 0;
+    for (const turn of turns) {
       const expectedKey = `${turn.workerId}:${turn.taskId.startsWith("room-main:") ? "main" : turn.taskId}`;
       if (!this.hasWorker(turn.workerId) || turn.sessionKey !== expectedKey) continue;
       const current = this.inbox.get(turn.sessionKey) ?? [];
@@ -365,8 +383,8 @@ export class Room extends EventEmitter<RoomEvents> {
       this.schedule(turn.sessionKey);
     }
     const next = await this.deps.turnQueue.nextRecoveryAt();
-    if (next !== undefined) {
-      this.recoveryTimer = setTimeout(() => { void this.recoverDurableTurns(); }, Math.max(1, next - this.now() + 1));
+    if (next !== undefined && epoch === this.recoveryEpoch) {
+      this.recoveryTimer = setTimeout(() => { void this.recoverLater(); }, Math.max(1, next - this.now() + 1));
       this.recoveryTimer.unref?.();
     }
     return restored;
@@ -514,7 +532,6 @@ export class Room extends EventEmitter<RoomEvents> {
     const unknown = checks.filter((c) => !known.includes(c));
     if (unknown.length) throw new Error(tr("Không có kiểm tra {names}. Đang có: {known}. Chỉ chủ máy khai báo được kiểm tra.", { names: unknown.join(", "), known: known.join(", ") || "—" }));
     if (checks.length > MAX_CHECKS_PER_TASK) throw new Error(tr("Mỗi task có tối đa {n} kiểm tra", { n: MAX_CHECKS_PER_TASK }));
-    if (checks.length && args.assignee && this.isRemote(args.assignee)) throw new Error(tr("Worker {id} chạy trên máy khác nên chưa dùng được kiểm tra", { id: args.assignee }));
     const t = this.tasks.create({ title: args.title, description: args.description, assignee: args.assignee, dependsOn: args.dependsOn, level: args.level, createdBy: me });
     if (checks.length) { this.taskChecks[t.id] = { names: checks, fails: 0 }; this.saveChecks(); }
     this.saveTasks();
@@ -554,10 +571,19 @@ export class Room extends EventEmitter<RoomEvents> {
   checkNames(): string[] { return Object.keys(this.checkDefs()); }
   private checkDefs(): CheckDefs { return this.deps.checks?.() ?? {}; }
   private saveChecks() { this.deps.store.saveTaskChecks?.(this.taskChecks); }
-  private isRemote(workerId: string) {
-    const w = this.workers.find((x) => x.id === workerId);
-    return !!this.deps.config.accounts.find((a) => a.id === w?.account)?.host;
+  /** Where a worker's checks run: its own folder, on its own machine (a fallback account is always on the same host). */
+  private async checkRunner(me: string): Promise<(name: string, def: CheckDef, signal: AbortSignal) => Promise<CheckResult>> {
+    const worker = this.workers.find((w) => w.id === me)!;
+    const host = this.deps.config.accounts.find((a) => a.id === worker.account)?.host;
+    if (!host) {
+      const cwd = await this.deps.resolveCwd(worker);
+      return (name, def, signal) => runCheck(name, def, cwd, signal);
+    }
+    const base = this.remoteBase(worker, host), remote = this.deps.remote;
+    if (!base || !remote?.runCheck) throw new Error(tr("Không chạy được worker {id} trên host \"{host}\": thiếu workdir/repo hoặc chưa cấu hình kết nối", { id: me, host }));
+    return (name, def, signal) => remote.runCheck!({ host, base, worker }, name, def, signal);
   }
+  private remoteBase(worker: Worker, host: string) { return worker.workdir ?? this.deps.config.hosts.find((h) => h.name === host)?.repo ?? ""; }
 
   taskViews(): TaskView[] {
     return this.tasks.list().map((t) => {
@@ -579,7 +605,6 @@ export class Room extends EventEmitter<RoomEvents> {
     if (this.checking.has(id)) throw new Error(tr("Kiểm tra của task {id} đang chạy. Hãy kết thúc lượt và chờ kết quả.", { id }));
     // A turn started by untrusted content must not run anything.
     if (this.isReadOnlyRunning(me)) throw new Error(tr("Lượt chỉ-đọc không chạy được kiểm tra của task {id}", { id }));
-    if (this.isRemote(me)) throw new Error(tr("Worker {id} chạy trên máy khác nên chưa dùng được kiểm tra", { id: me }));
 
     const chain = this.chainOf(me);
     const abort = new AbortController();
@@ -604,12 +629,13 @@ export class Room extends EventEmitter<RoomEvents> {
 
   /** The first check that did not pass, or undefined when all did. */
   private async runChecks(me: string, names: string[], signal: AbortSignal): Promise<CheckResult | undefined> {
-    let cwd: string;
-    try { cwd = await this.deps.resolveCwd(this.workers.find((w) => w.id === me)!); }
-    catch (e) { return { name: names[0], status: "unavailable", ms: 0, output: e instanceof Error ? e.message : String(e) }; }
+    // Anything that goes wrong around the check (no folder, host unreachable) says nothing about the work: it is not a failure of the worker.
+    const unavailable = (name: string, e: unknown): CheckResult => ({ name, status: "unavailable", ms: 0, output: e instanceof Error ? e.message : String(e) });
+    let run: Awaited<ReturnType<Room["checkRunner"]>>;
+    try { run = await this.checkRunner(me); } catch (e) { return unavailable(names[0], e); }
     for (const name of names) {
       const def = this.checkDefs()[name];
-      const r: CheckResult = def ? await runCheck(name, def, cwd, signal) : { name, status: "unavailable", ms: 0, output: tr("Kiểm tra này không còn được khai báo") };
+      const r: CheckResult = def ? await run(name, def, signal).catch((e) => unavailable(name, e)) : { name, status: "unavailable", ms: 0, output: tr("Kiểm tra này không còn được khai báo") };
       this.deps.store.appendAudit({ ts: this.now(), worker: me, event: "check", check: name, status: r.status, exitCode: r.exitCode, ms: r.ms });
       if (r.status !== "passed") return r;
     }
@@ -737,6 +763,7 @@ export class Room extends EventEmitter<RoomEvents> {
   }
 
   stopAll() {
+    this.recoveryEpoch++;
     if (this.recoveryTimer) { clearTimeout(this.recoveryTimer); this.recoveryTimer = undefined; }
     this.workers.forEach((w) => this.stop(w.id));
   }
@@ -1132,7 +1159,7 @@ export class Room extends EventEmitter<RoomEvents> {
     try {
       const memory = this.deps.memory.blocks(worker, this.deps.options.memoryBudgetChars);
       const remote = host
-        ? { host, base: worker.workdir ?? this.deps.config.hosts.find((h) => h.name === host)?.repo ?? "", skills: worker.useSkills.flatMap((n) => { const s = this.deps.skills.get(n); return s ? [{ name: s.name, dir: s.dir }] : []; }) }
+        ? { host, base: this.remoteBase(worker, host), skills: worker.useSkills.flatMap((n) => { const s = this.deps.skills.get(n); return s ? [{ name: s.name, dir: s.dir }] : []; }) }
         : undefined;
       if (host && (!remote?.base || !this.deps.remote)) throw new Error(tr("Không chạy được worker {id} trên host \"{host}\": thiếu workdir/repo hoặc chưa cấu hình kết nối", { id: worker.id, host }));
       // The runner on a remote host builds its own plugin and keeps its own copy of the skills.

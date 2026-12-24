@@ -4,11 +4,12 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import type { AgentAdapter, ApprovalResult } from "../adapters/types";
+import { type CheckResult, runCheck } from "../core/checks";
 import { RateLimitError, isRateLimit } from "../core/scheduler";
 import { SkillInfo, buildPlugin } from "../core/skills";
 import { Account, Provider, Worker } from "../core/types";
 import { expandHome } from "../core/worktree";
-import { HubToRunner, LineDecoder, ReadyInfo, PROTOCOL_VERSION, TurnMessage, RunnerToHub, b64, encode, unb64 } from "./protocol";
+import { CheckMessage, HubToRunner, LineDecoder, ReadyInfo, PROTOCOL_VERSION, TurnMessage, RunnerToHub, b64, encode, unb64 } from "./protocol";
 
 export interface RunnerDeps {
   makeAdapter(provider: Provider, turn: TurnMessage): AgentAdapter;
@@ -37,6 +38,7 @@ const SKILL_NAME = /^[a-z0-9][a-z0-9-]*$/;
  */
 export class Runner {
   private turns = new Map<string, ActiveTurn>();
+  private checks = new Map<string, AbortController>();
   private mcpWaiters = new Map<string, { resolve: (m: Extract<HubToRunner, { t: "mcp-res" }>) => void; timer: NodeJS.Timeout }>();
   private proxy?: Server;
   private proxyPort = 0;
@@ -62,6 +64,7 @@ export class Runner {
   }
 
   private shutdown() {
+    for (const c of this.checks.values()) c.abort();
     for (const t of this.turns.values()) {
       t.abort.abort();
       for (const resolve of t.approvals.values()) resolve(false);
@@ -75,7 +78,9 @@ export class Runner {
   private onMessage(m: HubToRunner) {
     switch (m.t) {
       case "turn": void this.runTurn(m); break;
+      case "check": void this.runCheck(m); break;
       case "abort": {
+        this.checks.get(m.id)?.abort();
         const t = this.turns.get(m.id);
         if (t) { t.abort.abort(); for (const resolve of t.approvals.values()) resolve(false); }
         break;
@@ -122,6 +127,24 @@ export class Runner {
     buildPlugin(pluginDir, infos);
     writeFileSync(ok, "");
     return { srcDir, pluginDir };
+  }
+
+  // ---- acceptance checks ----
+
+  private async runCheck(m: CheckMessage) {
+    const abort = new AbortController();
+    this.checks.set(m.id, abort);
+    let result: CheckResult;
+    try {
+      const base = expandHome(m.base, this.deps.home);
+      if (!existsSync(base)) throw new Error(`Thư mục repo không tồn tại trên máy này: ${base}`);
+      result = await runCheck(m.name, m.def, await this.deps.ensureWorktree(base, m.worker), abort.signal);
+    } catch (e) {
+      result = { name: m.name, status: "unavailable", ms: 0, output: e instanceof Error ? e.message : String(e) };
+    } finally {
+      this.checks.delete(m.id);
+    }
+    this.send({ t: "check-result", id: m.id, result });
   }
 
   // ---- turns ----

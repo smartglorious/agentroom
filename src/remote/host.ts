@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { spawn as nodeSpawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { AgentAdapter, TurnRequest, TurnResult, approvalAllowed, approvalReason } from "../adapters/types";
+import type { CheckDef, CheckResult } from "../core/checks";
 import { RateLimitError } from "../core/scheduler";
 import { packSkills } from "../core/skills";
 import { Account, HostDef, SSH_TARGET, Worker } from "../core/types";
@@ -90,6 +91,9 @@ export function sshSpawner(spec: HostDef, runner: Buffer): () => ProcessLike {
 
 export type HostState = "idle" | "connecting" | "ready" | "error";
 
+/** Where a check runs: the worker's checkout on a host. */
+export interface CheckTarget { host: string; base: string; worker: Pick<Worker, "id" | "worktree"> }
+
 interface Pending {
   req: TurnRequest;
   resolve(r: TurnResult): void;
@@ -117,6 +121,7 @@ export class HostConnection extends EventEmitter<{ change: [] }> {
   error?: string;
   private proc?: ProcessLike;
   private pending = new Map<string, Pending>();
+  private checks = new Map<string, { resolve(r: CheckResult): void; reject(e: unknown): void }>();
   private connecting?: Promise<void>;
   private stderrTail = "";
   private oldNode = false;
@@ -207,9 +212,14 @@ export class HostConnection extends EventEmitter<{ change: [] }> {
     this.proc = undefined;
     if (kill) { try { dead?.kill(); } catch { /* already gone */ } }
     const err = new HostConnectionError(tr("Mất kết nối tới \"{name}\": {message}", { name: this.name, message }));
+    this.failAll(err);
+    this.set("error", message);
+  }
+
+  private failAll(err: Error) {
     for (const p of [...this.pending.values()]) { p.cleanup(); p.reject(err); }
     this.pending.clear();
-    this.set("error", message);
+    for (const c of [...this.checks.values()]) c.reject(err);
   }
 
   private send(msg: object) {
@@ -222,6 +232,7 @@ export class HostConnection extends EventEmitter<{ change: [] }> {
     if (m.t === "ready") { this.info = m; onReady(); return; }
     if (m.t === "pong") { this.lastPong = Date.now(); return; }
     if (m.t === "log") { this.deps.log?.(`[${this.name}] ${m.text}`); return; }
+    if (m.t === "check-result") { this.checks.get(m.id)?.resolve(m.result); return; }
     const p = this.pending.get(m.id);
     if (!p) return;
     switch (m.t) {
@@ -276,12 +287,23 @@ export class HostConnection extends EventEmitter<{ change: [] }> {
     }).finally(() => this.emit("change"));
   }
 
+  async runCheck(target: CheckTarget, name: string, def: CheckDef, signal: AbortSignal): Promise<CheckResult> {
+    await this.connect();
+    const id = randomUUID();
+    const onAbort = () => this.send({ t: "abort", id });
+    return new Promise<CheckResult>((resolve, reject) => {
+      this.checks.set(id, { resolve, reject });
+      this.send({ t: "check", id, worker: { id: target.worker.id, worktree: target.worker.worktree }, base: target.base, name, def });
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) onAbort();
+    }).finally(() => { this.checks.delete(id); signal.removeEventListener("abort", onAbort); });
+  }
+
   close() {
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = undefined;
     const err = new HostConnectionError(tr("Đã đóng kết nối tới \"{name}\".", { name: this.name }));
-    for (const p of [...this.pending.values()]) { p.cleanup(); p.reject(err); }
-    this.pending.clear();
+    this.failAll(err);
     try { this.proc?.stdin.end(); } catch { /* ignore */ }
     try { this.proc?.kill(); } catch { /* ignore */ }
     this.proc = undefined;
@@ -364,6 +386,13 @@ export class HostManager extends EventEmitter<{ change: [] }> implements AgentAd
     if (!spec) throw new Error(tr("Không có host \"{name}\" trong hosts:", { name }));
     await this.allow(spec);
     return this.connection(name).runTurn(req);
+  }
+
+  async runCheck(target: CheckTarget, name: string, def: CheckDef, signal: AbortSignal): Promise<CheckResult> {
+    const spec = this.spec(target.host);
+    if (!spec) throw new Error(tr("Không có host \"{name}\" trong hosts:", { name: target.host }));
+    await this.allow(spec);
+    return this.connection(target.host).runCheck(target, name, def, signal);
   }
 
   /** Connects to one or all hosts (asking for permission first) and reports their state. */

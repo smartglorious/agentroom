@@ -565,3 +565,53 @@ test("remote: the runner reports the real folder, so approvals are judged agains
 });
 
 const until2 = async (pred: () => boolean, ms = 3000) => { const t = Date.now(); while (!pred()) { if (Date.now() - t > ms) throw new Error("timeout"); await new Promise((r) => setTimeout(r, 10)); } };
+
+// ---------------------------------------------------------------- acceptance checks on the host
+
+test("checks: run in the worker's folder on the host, decide the task there, and stop on abort", { skip: process.platform === "win32" }, async () => {
+  const base = repo();
+  const config = remoteCfg();
+  config.hosts[0].repo = base;
+  const manager = new HostManager(config.hosts, { spawnerFor: () => ({ spawn: inProcess(tmp()).spawn }) });
+  const node = (code: string) => ({ command: [process.execPath, "-e", code], timeoutSec: 20 });
+  const { room, dir } = makeRoom(new Fake(() => "[NOOP]"), { config, remote: new RemoteAdapter(manager),
+    checks: () => ({ test: node("console.log(process.cwd());process.exit(require('fs').existsSync('ok')?0:1)") }) });
+  try {
+    const t = room.createTask("user", { title: "x", assignee: "be", checks: ["test"] });
+    await idle(room);
+    const wt = join(base, ".agentroom", "worktrees", "be");
+    writeFileSync(join(dir, "ok"), "");   // passing here must not count
+    const first = await room.finishTask("be", t.id, "xong");
+    assert.equal(first.done, false);
+    assert.ok((first as { text: string }).text.includes(wt), "ran in the worktree on the host");
+    writeFileSync(join(wt, "ok"), "");
+    assert.equal((await room.finishTask("be", t.id, "xong")).done, true);
+
+    const abort = new AbortController();
+    const hang = manager.runCheck({ host: "box", base, worker: { id: "be", worktree: true } }, "h", node("setInterval(()=>{},1e3)"), abort.signal);
+    setTimeout(() => abort.abort(), 200);
+    assert.equal((await hang).status, "aborted");
+    assert.equal((await manager.runCheck({ host: "box", base: "/no/such/repo", worker: { id: "be", worktree: true } }, "h", node(""), new AbortController().signal)).status, "unavailable");
+  } finally { manager.closeAll(); }
+});
+
+test("checks: a connection lost while a check runs is reported, not counted, and the task can go on", { skip: process.platform === "win32" }, async () => {
+  const base = repo();
+  const config = remoteCfg();
+  config.hosts[0].repo = base;
+  const procs: ProcessLike[] = [];
+  const manager = new HostManager(config.hosts, { spawnerFor: () => ({ spawn: () => { const p = inProcess(tmp()).spawn(); procs.push(p); return p; } }) });
+  const { room } = makeRoom(new Fake(() => "[NOOP]"), { config, remote: new RemoteAdapter(manager),
+    checks: () => ({ test: { command: [process.execPath, "-e", "setTimeout(()=>{},600)"], timeoutSec: 20 } }) });
+  try {
+    const t = room.createTask("user", { title: "x", assignee: "be", checks: ["test"] });
+    await idle(room);
+    const running = room.finishTask("be", t.id, "xong");
+    setTimeout(() => procs.at(-1)!.kill(), 200);
+    const r = await running;
+    assert.equal(r.done, false);
+    assert.match((r as { text: string }).text, /Mất kết nối/);
+    assert.equal(room.snapshot().tasks[0].checkFails, 0);
+    assert.equal((await room.finishTask("be", t.id, "xong")).done, true, "reconnects");
+  } finally { manager.closeAll(); }
+});
