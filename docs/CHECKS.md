@@ -48,7 +48,8 @@ Kiểm tra dài hơn 25 giây chạy tiếp ở nền: worker kết thúc lượ
 - **Kiểm tra chạy mã do worker viết, không có thẻ duyệt.** `npm test` chạy file test và script trong repo, mà worker sửa được chúng. Khai báo kiểm tra nghĩa là bạn chấp nhận điều đó, kể cả với worker ở mức Manual. Không muốn thì đừng khai báo.
 - **Đạt kiểm tra không có nghĩa là đúng.** Worker có thể sửa test cho qua. Vẫn cần review.
 - Worker vẫn tạo được task không gắn kiểm tra.
-- Chưa dùng được cho worker chạy trên máy khác (`host:`). Lượt chỉ-đọc không chạy được kiểm tra.
+- Worker trên máy khác (`host:`): lệnh chạy **trên máy đó**, trong thư mục của worker, nên chương trình phải có ở đó. Mất kết nối thì task chưa xong và không tính là worker trượt.
+- Lượt chỉ-đọc không chạy được kiểm tra.
 
 ## Có đáng không: mô phỏng
 
@@ -66,5 +67,6 @@ Theo mô phỏng, leo mức có lợi khi phần lớn task dễ và **đắt h�
 ## Đã kiểm chứng và chưa
 
 - **Đã:** test tự động với model giả và tiến trình thật trên Linux (đạt, trượt, leo mức, hỏi người dùng, chạy nền, dừng, khởi động lại, chỉ-đọc, qua MCP), và mô phỏng ở trên.
-- **Đã, với Claude thật (24/12/2026, Linux, một lần chạy, 0,064 USD):** `npm run test:live -- checks`. Haiku 5.5 trượt lần 1, sửa và gọi lại ngay trong lượt, trượt lần 2; task lên mức kế tiếp, Sonnet 5.6 làm tiếp ở session mới và đạt. Kiểm tra được dựng để trượt đúng hai lần (mỗi lần lộ thêm một yêu cầu), nên việc này chứng minh cơ chế chạy đúng, không nói gì về tỷ lệ trượt hay mức tiết kiệm.
-- **Chưa:** hỏi người dùng khi hết mức và kiểm tra chạy nền với Claude thật, Codex thật, VS Code thật, Windows, và mức tiết kiệm thật.
+- **Đã, với Claude thật (24/12/2026, Linux):** `npm run test:live -- e2e-checks`, 0,108 USD. (1) Haiku 5.5 trượt hai lần, task lên mức kế tiếp, Sonnet 5.6 làm tiếp ở session mới và đạt. (2) Kiểm tra dài hơn thời gian chờ báo kết quả bằng tin nhắn sau lượt; hết mức thì người dùng được hỏi, chọn "chấp nhận" thì task xong mà không tốn thêm lượt. Các kiểm tra được dựng để trượt, nên việc này chứng minh cơ chế chạy đúng, không nói gì về tỷ lệ trượt hay mức tiết kiệm.
+- **Đã, qua SSH thật tới sshd trên cùng máy (model giả):** `npm run test:ssh`, kịch bản `e2e-sshchecks`: chạy trong worktree ở máy đích, đạt, trượt, dừng thì tiến trình bên đó cũng dừng.
+- **Chưa:** Codex thật, VS Code thật, bấm dừng và kiểm tra thật trên Windows (CI Windows chạy bộ test tự động, trong đó vài test tiến trình con bị bỏ qua), và mức tiết kiệm thật.

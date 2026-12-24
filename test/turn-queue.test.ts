@@ -121,13 +121,31 @@ test("Room bridge: startup waits for a live lease and automatically recovers whe
     assert.equal(await room.recoverDurableTurns(), 0);
     assert.equal(fake.calls.length, 0);
     now = 131;
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    // Until it happens, not for a fixed time: a slow machine needs longer than the lease to read the database.
+    for (let i = 0; i < 500 && !fake.calls.length; i++) await new Promise((resolve) => setTimeout(resolve, 10));
     await idle(room);
     assert.equal(fake.calls.length, 1);
   } finally {
     room.stopAll();
     await secondDb.close();
   }
+});
+
+test("Room bridge: stopping while the timed recovery reads the database is quiet, and starts nothing", async () => {
+  let calls = 0, closed: ((e: Error) => void) | undefined;
+  const queue = {
+    recoverable: () => (++calls === 1 ? Promise.resolve([]) : new Promise((_, reject) => { closed = reject; })),
+    nextRecoveryAt: async () => 1,
+  };
+  const fake = new Fake(() => "x");
+  const { room } = makeRoom(fake, { turnQueue: queue as never, now: () => 1 });
+  await room.recoverDurableTurns();
+  for (let i = 0; i < 500 && !closed; i++) await new Promise((r) => setTimeout(r, 10));   // the room's own timer does not keep the process alive
+  room.stopAll();
+  closed!(new Error("SQLite connection is closed"));   // an unhandled rejection here fails the test run
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(calls, 2, "no new timer");
+  assert.equal(fake.calls.length, 0);
 });
 
 test("Room bridge: a durable model turn receives its sealed ACL-filtered context packet", async () => {

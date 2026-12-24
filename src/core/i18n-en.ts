@@ -607,7 +607,6 @@ export const EN: Record<string, string> = {
   "⚠️ Kiểm tra của task [{id}] bị ngắt khi phòng khởi động lại, task chưa xong. Nhắn worker trong task để chạy lại.": "⚠️ The checks of task [{id}] were cut off when the room restarted; the task is not done. Message the worker in the task to run them again.",
   "Không có kiểm tra {names}. Đang có: {known}. Chỉ chủ máy khai báo được kiểm tra.": "No check named {names}. Available: {known}. Only the owner of the machine can declare checks.",
   "Mỗi task có tối đa {n} kiểm tra": "A task can have at most {n} checks",
-  "Worker {id} chạy trên máy khác nên chưa dùng được kiểm tra": "Worker {id} runs on another machine, where checks are not supported yet",
   "Task {id} có kiểm tra nên không đánh dấu xong trực tiếp được": "Task {id} has checks, so it cannot be marked done directly",
   "Task {id} đã xong": "Task {id} is already done",
   "Task {id} đang chờ người dùng quyết định sau khi kiểm tra trượt ở mọi mức. Hãy kết thúc lượt.": "Task {id} is waiting for the user's decision after its checks failed at every level. End your turn.",
