@@ -25,6 +25,7 @@ import { TurnInspector, renderContextReport, renderTurn } from "./core/inspector
 import { RoomLock } from "./core/lock";
 import { MemoryStore } from "./core/memory";
 import { Room } from "./core/room";
+import { liveChecks } from "./core/checks";
 import { Scheduler } from "./core/scheduler";
 import { SKILL_NAME, SKILL_TEMPLATE, SkillDrafts, SkillRegistry, checkWorkerSkills, skillSources } from "./core/skills";
 import { RoomStore } from "./core/store";
@@ -283,6 +284,8 @@ export async function activate(ctx: vscode.ExtensionContext) {
           pending: (at) => approvalStore.pending(storage.workspaceId!, at),
         } : undefined,
         planProbe: makePlanProbe({ claude: () => findExecutable("claude", settings().get<string>("claudePath")), codex: cli("codex") }),
+        // Machine-scoped: a workspace cannot declare commands, only the owner's own settings can.
+        checks: liveChecks(() => settings().get("checks", {}), ws, (msg) => { void vscode.window.showWarningMessage(tr("Khai báo kiểm tra không hợp lệ: {msg}", { msg })); }),
         planPollMs: () => Math.max(0, cfg.get<number>("planUsage.pollMinutes", 10)) * 60_000,
       });
       await room.initializeHybridMemory();

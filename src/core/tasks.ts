@@ -54,9 +54,22 @@ export class TaskBoard {
     return t;
   }
 
-  complete(id: string, workerId: string, result: string): TaskChange {
+  /** The task, if `workerId` may finish it. */
+  finishable(id: string, workerId: string): Task {
     const t = this.must(id);
     if (t.assignee && t.assignee !== workerId) throw new Error(`Task ${id} thuộc về ${t.assignee}`);
+    return t;
+  }
+
+  setLevel(id: string, level: TaskLevel): Task {
+    const t = this.must(id);
+    t.level = level;
+    t.updatedAt = Date.now();
+    return t;
+  }
+
+  complete(id: string, workerId: string, result: string): TaskChange {
+    const t = this.finishable(id, workerId);
     t.status = "done";
     t.result = result;
     t.assignee ??= workerId;

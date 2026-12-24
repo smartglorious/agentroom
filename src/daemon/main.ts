@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // agentroom-daemon: runs the room (Telegram, schedules, webhooks, remote hosts) without VS Code.
+import { type CheckDefs, checksFor, parseChecks } from "../core/checks";
 import { resolveLang, setLang, tr } from "../core/i18n";
 import { existsSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -29,6 +30,7 @@ const usage = () => {
     [tr("settings"), tr("xem cài đặt")],
     [tr("set <khóa> <giá trị>"), tr("đổi cài đặt (detail, hookPort, claudePath, …)")],
     [tr("autonomy [<worker> <manual|auto|full>] [--root <thư mục>]"), tr("xem/đổi mức tự chủ của worker")],
+    [tr("checks [add <tên> [giây] -- <lệnh…> | remove <tên>] [--root <thư mục>]"), tr("xem/khai báo kiểm tra mà task phải đạt mới xong")],
     [tr("issues [list|export|report <mô tả>|fix <id> [ghi chú]|wontfix <id>]"), tr("lỗi/vấn đề đã gom (cục bộ)")],
     [tr("cleanup [scan|gather|list|restore <lô>] [--root <thư mục>]"), tr("dọn file rác/tạm/cache: GOM vào .agentroom/cleanup/, không xóa")],
     [tr("status [--root <thư mục>]"), tr("ai đang giữ phòng")],
@@ -55,6 +57,8 @@ function parseArgs(argv: string[]) {
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    // After a bare "--" everything belongs to the command being declared.
+    if (a === "--") { rest.push(...argv.slice(i + 1)); break; }
     if (a.startsWith("--")) {
       const next = argv[i + 1];
       if (a === "--root" && next) { flags.root = next; i++; } else flags[a.slice(2)] = true;
@@ -243,6 +247,34 @@ async function main() {
       const chosen = mode as Autonomy;
       store.update((f) => { f.autonomy = { ...f.autonomy, [key(id)]: chosen }; });
       return console.log(tr("{id}: {mode}. Có hiệu lực ở lượt tới của worker (không cần khởi động lại daemon).", { id, mode }));
+    }
+
+    case "checks": {
+      const mine = () => checksFor(store.read().checks, root);
+      const [sub, name, ...more] = rest;
+      if (!sub || sub === "list") {
+        const all = Object.entries(mine());
+        if (!all.length) return console.log(tr("Chưa khai báo kiểm tra nào cho {root}.", { root }));
+        for (const [n, d] of all) console.log(`${n.padEnd(12)} ${JSON.stringify(d.command)}  ${d.timeoutSec}s`);
+        return;
+      }
+      if (sub === "add") {
+        const timed = /^\d+$/.test(more[0] ?? "");
+        const command = timed ? more.slice(1) : more;
+        let defs: CheckDefs = {};
+        try { defs = parseChecks({ ...mine(), [name ?? ""]: { command, ...(timed ? { timeoutSec: Number(more[0]) } : {}) } }); }
+        catch { die(tr("Không hợp lệ. Ví dụ: agentroom-daemon checks add test 300 -- npm test (tên: chữ thường, số, - hoặc _; tối đa 1800 giây)")); }
+        store.update((f) => { f.checks = { ...f.checks, [root]: defs }; });
+        return console.log(tr("Đã khai báo kiểm tra {name}: {cmd}", { name, cmd: JSON.stringify(command) }));
+      }
+      if (sub === "remove") {
+        const defs = mine();
+        if (!defs[name]) die(tr("Không có kiểm tra \"{name}\"", { name: name ?? "" }));
+        delete defs[name];
+        store.update((f) => { f.checks = { ...f.checks, [root]: defs }; });
+        return console.log(tr("Đã bỏ kiểm tra {name}. Task đang cần nó sẽ không tự xong được.", { name }));
+      }
+      return die(tr("checks [add <tên> [giây] -- <lệnh…> | remove <tên>] [--root <thư mục>]"));
     }
 
     case "issues": {

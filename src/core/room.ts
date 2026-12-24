@@ -14,8 +14,9 @@ import type { IssueInput, IssueStore } from "./issues";
 import type { GuardVerdict, PluginManager } from "./plugins";
 import type { RoomStateStore } from "./store";
 import type { SessionMeta } from "./store";
-import { TaskBoard } from "./tasks";
-import { ApprovalRequest, ChatMessage, ChoiceSet, HUMAN, Provider, RoomConfig, SYSTEM, TASK_LEVELS, Task, TaskLevel, TurnUsage, Worker, WorkerStatus } from "./types";
+import { TaskBoard, type TaskChange } from "./tasks";
+import { FAILS_PER_LEVEL, MAX_CHECKS_PER_TASK, type CheckDefs, type CheckResult, type TaskCheckState, nextLevel, runCheck } from "./checks";
+import { ApprovalRequest, ChatMessage, ChoiceSet, HUMAN, Provider, RoomConfig, SYSTEM, TASK_LEVELS, Task, TaskLevel, TaskView, TurnUsage, Worker, WorkerStatus } from "./types";
 import { nextMidnight, UsageStore } from "./usage";
 import { DurableTurnQueue, type ClaimedTurn } from "../storage/turn-queue";
 import { ContextBroker } from "../context/broker";
@@ -71,6 +72,10 @@ export interface RoomDeps {
   hybridMemory?: { repository: HybridMemoryRepository; workspaceId: string };
   /** Optional provider-neutral runtime. When present, local turns cannot bypass routing/ledger reservation. */
   modelGateway?: { dispatch(input: { turn: TurnRequest; runId?: string; stepId?: string; taskId?: string; attempt?: number }): Promise<TurnResult> };
+  /** The owner's acceptance checks for this project (read live). The commands never come from the repo or from a worker. */
+  checks?: () => CheckDefs;
+  /** How long complete_task waits for the checks before they go on in the background (tool calls have a 30 s ceiling). */
+  checkWaitMs?: number;
   /** Durable approval boundary used to restore a pending decision after process restart. */
   approvalPersistence?: {
     request(input: { stepId: string; action: unknown; display: unknown; expiresAt: number; at: number }): Promise<{ id: string; state: "pending" | "allowed" | "denied" | "expired" }>;
@@ -84,7 +89,7 @@ export interface RoomEvents {
   status: [WorkerStatus];
   approval: [ApprovalRequest];
   approvalResolved: [string];
-  tasks: [Task[]];
+  tasks: [TaskView[]];
   usage: [];
   plan: [];
   autonomy: [];
@@ -137,6 +142,9 @@ interface RunningTurn {
 /** The worker's agreed way of saying "nothing to do". */
 export const isNoop = (t: string) => /^\s*\[NOOP\]/i.test(t) || /^\s*NOOP\s*[.!]?\s*$/i.test(t);
 
+/** Quoted text for a message of the room itself: an "@" in it must not wake anyone. */
+const safe = (t: string) => t.replace(/@/g, "(at)");
+
 /** Tokens of context after which a worker's Claude session is replaced (see Room.rotateIfLarge). */
 export const DEFAULT_CONTEXT_LIMIT = 150_000;
 /** A session smaller than this is not worth replacing when it has been idle: a new one already weighs about two thirds of it. */
@@ -170,6 +178,9 @@ export class Room extends EventEmitter<RoomEvents> {
   /** Context size of the first turn of each running session (this run only): what a fresh session already weighs before it does anything. */
   private freshCtx = new Map<string, number>();
   private budgetNotes = new Set<string>();
+  private taskChecks: Record<string, TaskCheckState>;
+  /** Checks running now, by task id. */
+  private checking = new Map<string, { worker: string; abort: AbortController }>();
   private readonly dispatcherId = `room-${randomUUID()}`;
   private recoveryTimer?: NodeJS.Timeout;
   private hybridMemoryInitialized = false;
@@ -178,6 +189,7 @@ export class Room extends EventEmitter<RoomEvents> {
     super();
     this.messages = deps.store.loadMessages();
     this.tasks = new TaskBoard(deps.store.loadTasks());
+    this.taskChecks = deps.store.loadTaskChecks?.() ?? {};
     this.sessions = deps.store.loadSessions();
     this.sessionMeta = deps.store.loadSessionMeta();
     this.cursors = deps.store.loadCursors();
@@ -194,6 +206,13 @@ export class Room extends EventEmitter<RoomEvents> {
       if (w.autonomy === "full" && stored !== "full") this.post(SYSTEM, tr("⚠️ workers.yaml đặt autonomy: full cho {name} ({id}) nhưng Full Access chỉ do người dùng bật trên máy của mình (nút ở thẻ worker). Đang chạy ở chế độ Auto.", { name: w.name, id: w.id }), { alert: true });
     }
     for (const a of deps.config.accounts) this.checkBudget(a.id, false);
+    // Checks that were running in the background when the last process ended never reported.
+    for (const [id, state] of Object.entries(this.taskChecks)) {
+      if (!state.running) continue;
+      delete state.running;
+      this.saveChecks();
+      this.post(SYSTEM, tr("⚠️ Kiểm tra của task [{id}] bị ngắt khi phòng khởi động lại, task chưa xong. Nhắn worker trong task để chạy lại.", { id }), { to: [], taskId: id, alert: true });
+    }
     if (deps.planProbe) {
       this.plan = new PlanMonitor({
         accounts: deps.config.accounts,
@@ -360,7 +379,7 @@ export class Room extends EventEmitter<RoomEvents> {
       })),
       messages: this.messages.slice(-200),
       statuses: [...this.statuses.values()],
-      tasks: this.tasks.list(),
+      tasks: this.taskViews(),
       approvals: [...this.approvals.values()].map((a) => a.req).concat([...this.restoredApprovals.values()]),
       drafts: this.deps.skillDrafts.list(),
       plans: this.plan?.list() ?? [],
@@ -417,6 +436,7 @@ export class Room extends EventEmitter<RoomEvents> {
       id, chain, ts: this.now(), from, text, to, depth, taskId, turnId: opts.turnId, readOnly: readOnly || undefined, source: opts.source, alert: opts.alert || undefined,
       ...(target ? { replyTo: target.id } : {}), ...(opts.options ? { options: opts.options } : {}), ...(opts.choice ? { choice: opts.choice } : {}),
     };
+    if (from === HUMAN && !opts.choice) this.releaseHold(taskId, text);
     this.messages.push(msg);
     this.deps.store.appendMessage(msg);
     this.emit("message", msg);
@@ -469,6 +489,8 @@ export class Room extends EventEmitter<RoomEvents> {
     if (this.messages.some((x) => x.choice?.message === messageId)) throw new Error(tr("Câu hỏi này đã được trả lời"));
     const item = m.options.items.find((i) => i.id === optionId);
     if (!item) throw new Error(tr("Không có lựa chọn này"));
+    const checked = Object.keys(this.taskChecks).find((id) => this.taskChecks[id].question === messageId);
+    if (checked) return this.answerCheckQuestion(checked, m, item, via);
     return this.post(HUMAN, tr("Tôi chọn {id}: {label}", { id: item.id, label: item.label }), { replyTo: m.id, choice: { message: m.id, option: item.id }, to: [m.from], taskId: m.taskId, source: via });
   }
 
@@ -484,10 +506,17 @@ export class Room extends EventEmitter<RoomEvents> {
     return this.messages.slice(-limit).map((m) => `${m.from === HUMAN ? "@user" : m.from === SYSTEM ? "[system]" : "@" + m.from}: ${m.text}`).join("\n");
   }
 
-  createTask(me: string, args: { title: string; description?: string; assignee?: string; dependsOn?: string[]; level?: TaskLevel }): Task {
+  createTask(me: string, args: { title: string; description?: string; assignee?: string; dependsOn?: string[]; level?: TaskLevel; checks?: string[] }): Task {
     if (args.level && !TASK_LEVELS.includes(args.level)) throw new Error(tr("Mức độ khó phải là low, mid hoặc high"));
     if (args.assignee && !this.hasWorker(args.assignee)) throw new Error(tr("Không có worker \"{assignee}\"", { assignee: args.assignee }));
-    const t = this.tasks.create({ ...args, createdBy: me });
+    const checks = [...new Set(args.checks ?? [])];
+    const known = this.checkNames();
+    const unknown = checks.filter((c) => !known.includes(c));
+    if (unknown.length) throw new Error(tr("Không có kiểm tra {names}. Đang có: {known}. Chỉ chủ máy khai báo được kiểm tra.", { names: unknown.join(", "), known: known.join(", ") || "—" }));
+    if (checks.length > MAX_CHECKS_PER_TASK) throw new Error(tr("Mỗi task có tối đa {n} kiểm tra", { n: MAX_CHECKS_PER_TASK }));
+    if (checks.length && args.assignee && this.isRemote(args.assignee)) throw new Error(tr("Worker {id} chạy trên máy khác nên chưa dùng được kiểm tra", { id: args.assignee }));
+    const t = this.tasks.create({ title: args.title, description: args.description, assignee: args.assignee, dependsOn: args.dependsOn, level: args.level, createdBy: me });
+    if (checks.length) { this.taskChecks[t.id] = { names: checks, fails: 0 }; this.saveChecks(); }
     this.saveTasks();
     if (t.assignee && t.status === "todo" && t.assignee !== me) {
       this.notifyAssignee(t, this.isReadOnlyRunning(me), this.chainOf(me));
@@ -502,17 +531,178 @@ export class Room extends EventEmitter<RoomEvents> {
     return t;
   }
 
-  completeTask(me: string, id: string, result: string) {
+  completeTask(me: string, id: string, result: string, chain = this.chainOf(me)) {
+    if (this.taskChecks[id]?.names.length) throw new Error(tr("Task {id} có kiểm tra nên không đánh dấu xong trực tiếp được", { id }));
+    return this.closeTask(me, id, result, chain);
+  }
+
+  private closeTask(me: string, id: string, result: string, chain: string | undefined) {
     const change = this.tasks.complete(id, me, result);
     this.saveTasks();
     const t = change.task;
     const ro = this.isReadOnlyRunning(me);
     // No "@" in front of the finisher: it must not be woken by its own report.
     if (t.createdBy !== me && this.hasWorker(t.createdBy)) {
-      this.post(SYSTEM, tr("@{createdBy} task [{id}] \"{title}\" đã xong bởi {me}: {result}", { createdBy: t.createdBy, id: t.id, title: t.title, me, result }), { readOnly: ro || undefined, chain: this.chainOf(me) });
+      this.post(SYSTEM, tr("@{createdBy} task [{id}] \"{title}\" đã xong bởi {me}: {result}", { createdBy: t.createdBy, id: t.id, title: t.title, me, result }), { readOnly: ro || undefined, chain });
     }
-    for (const u of change.unblocked) if (u.assignee) this.notifyAssignee(u, ro, this.chainOf(me));
+    for (const u of change.unblocked) if (u.assignee) this.notifyAssignee(u, ro, chain);
     return change;
+  }
+
+  // ---- acceptance checks ----
+
+  checkNames(): string[] { return Object.keys(this.checkDefs()); }
+  private checkDefs(): CheckDefs { return this.deps.checks?.() ?? {}; }
+  private saveChecks() { this.deps.store.saveTaskChecks?.(this.taskChecks); }
+  private isRemote(workerId: string) {
+    const w = this.workers.find((x) => x.id === workerId);
+    return !!this.deps.config.accounts.find((a) => a.id === w?.account)?.host;
+  }
+
+  taskViews(): TaskView[] {
+    return this.tasks.list().map((t) => {
+      const c = this.taskChecks[t.id];
+      return c ? { ...t, checks: c.names, checkFails: c.fails, ...(c.hold ? { checkHold: true } : {}) } : t;
+    });
+  }
+
+  /**
+   * A worker says a task is finished. Without checks it is done at once. With checks they run first, in the worker's folder:
+   * the task is done only when all pass. A run longer than `checkWaitMs` goes on in the background and reports by message.
+   */
+  async finishTask(me: string, id: string, result: string): Promise<{ done: true; change: TaskChange } | { done: false; text: string }> {
+    const state = this.taskChecks[id];
+    if (!state?.names.length) return { done: true, change: this.completeTask(me, id, result) };
+    const task = this.tasks.finishable(id, me);
+    if (task.status === "done") throw new Error(tr("Task {id} đã xong", { id }));
+    if (state.hold) throw new Error(tr("Task {id} đang chờ người dùng quyết định sau khi kiểm tra trượt ở mọi mức. Hãy kết thúc lượt.", { id }));
+    if (this.checking.has(id)) throw new Error(tr("Kiểm tra của task {id} đang chạy. Hãy kết thúc lượt và chờ kết quả.", { id }));
+    // A turn started by untrusted content must not run anything.
+    if (this.isReadOnlyRunning(me)) throw new Error(tr("Lượt chỉ-đọc không chạy được kiểm tra của task {id}", { id }));
+    if (this.isRemote(me)) throw new Error(tr("Worker {id} chạy trên máy khác nên chưa dùng được kiểm tra", { id: me }));
+
+    const chain = this.chainOf(me);
+    const abort = new AbortController();
+    this.checking.set(id, { worker: me, abort });
+    const work = this.runChecks(me, state.names, abort.signal)
+      .finally(() => this.checking.delete(id))
+      .then((failed) => (abort.signal.aborted ? undefined : { failed }));
+    let timer: NodeJS.Timeout | undefined;
+    const waited = await Promise.race([work, new Promise<"slow">((r) => { timer = setTimeout(() => r("slow"), this.deps.checkWaitMs ?? 25_000); })]).finally(() => clearTimeout(timer));
+    if (waited !== "slow") {
+      if (!waited) throw new Error(tr("Kiểm tra của task {id} bị dừng", { id }));
+      return this.settleChecks(me, id, result, waited.failed, chain, false);
+    }
+    state.running = true;
+    this.saveChecks();
+    void work.then((w) => { delete state.running; this.saveChecks(); if (w) this.settleChecks(me, id, result, w.failed, chain, true); }).catch((e) => {
+      this.noteIssue({ kind: "error", source: "turn", title: trVi("Không ghi được kết quả kiểm tra của task"), detail: e instanceof Error ? e.message : String(e), worker: me });
+      this.post(SYSTEM, tr("⚠️ Task [{id}]: không hoàn tất được sau khi kiểm tra: {msg}", { id, msg: safe(e instanceof Error ? e.message : String(e)) }), { to: [], alert: true, taskId: id });
+    });
+    return { done: false, text: tr("Kiểm tra ({names}) vẫn đang chạy. Task CHƯA xong. Hãy kết thúc lượt; nếu trượt bạn sẽ nhận tin nhắn trong task này.", { names: state.names.join(", ") }) };
+  }
+
+  /** The first check that did not pass, or undefined when all did. */
+  private async runChecks(me: string, names: string[], signal: AbortSignal): Promise<CheckResult | undefined> {
+    let cwd: string;
+    try { cwd = await this.deps.resolveCwd(this.workers.find((w) => w.id === me)!); }
+    catch (e) { return { name: names[0], status: "unavailable", ms: 0, output: e instanceof Error ? e.message : String(e) }; }
+    for (const name of names) {
+      const def = this.checkDefs()[name];
+      const r: CheckResult = def ? await runCheck(name, def, cwd, signal) : { name, status: "unavailable", ms: 0, output: tr("Kiểm tra này không còn được khai báo") };
+      this.deps.store.appendAudit({ ts: this.now(), worker: me, event: "check", check: name, status: r.status, exitCode: r.exitCode, ms: r.ms });
+      if (r.status !== "passed") return r;
+    }
+    return undefined;
+  }
+
+  private settleChecks(me: string, id: string, result: string, failed: CheckResult | undefined, chain: string | undefined, background: boolean): { done: true; change: TaskChange } | { done: false; text: string } {
+    const state = this.taskChecks[id];
+    const task = this.tasks.finishable(id, me);
+    const names = state.names.join(", ");
+    if (!failed) {
+      const change = this.closeTask(me, id, `${result}\n${tr("✅ Kiểm tra đạt: {names}", { names })}`, chain);
+      // Nobody else hears of it when the task was not created by another worker and the turn is over.
+      if (background && (task.createdBy === me || !this.hasWorker(task.createdBy))) this.post(SYSTEM, tr("✅ Task [{id}] \"{title}\" đã xong, kiểm tra đạt: {names}", { id, title: safe(task.title), names }), { to: [], taskId: id, chain });
+      return { done: true, change };
+    }
+    const why = failed.status === "timeout" ? tr("quá {s} giây", { s: Math.round(failed.ms / 1000) }) : tr("mã thoát {code}", { code: failed.exitCode ?? "?" });
+    // For the worker. In the room's own messages "@" is taken out, so quoted output wakes nobody.
+    const report = (head: string) => ({ done: false as const, text: `${head}\n${failed.output || "—"}` });
+    const tell = (head: string, to: string[]) => this.post(SYSTEM, `${head}\n${safe(failed.output).slice(-1500) || "—"}`, { to, taskId: id, chain, alert: !to.length });
+
+    if (failed.status === "unavailable") {
+      const head = tr("⚠️ Task [{id}]: không chạy được kiểm tra {name}, nên task chưa xong. Đây không phải lỗi của worker; chủ máy cần xem lại khai báo kiểm tra.", { id, name: failed.name });
+      this.noteIssue({ kind: "error", source: "turn", title: trVi("Không chạy được kiểm tra {name}", { name: failed.name }), worker: me });
+      tell(head, []);
+      return report(head);
+    }
+
+    state.fails++;
+    if (state.fails < FAILS_PER_LEVEL) {
+      this.saveChecks();
+      this.saveTasks();
+      const head = tr("❌ Task [{id}]: kiểm tra {name} trượt ({why}), task CHƯA xong. Hãy sửa rồi gọi complete_task lại.", { id, name: failed.name, why });
+      if (background) tell(head, [me]);
+      return report(head);
+    }
+
+    const worker = this.workers.find((w) => w.id === me)!;
+    const next = nextLevel(worker, task.level);
+    if (next) {
+      const from = task.level!;
+      state.fails = 0;
+      this.tasks.setLevel(id, next);
+      this.saveChecks();
+      this.saveTasks();
+      this.deps.store.appendAudit({ ts: this.now(), worker: me, event: "escalate", task: id, from, to: next });
+      tell(tr("⬆️ Task [{id}] \"{title}\": kiểm tra {name} trượt {n} lần ở mức {from} nên chuyển sang mức {to}. Hãy xem lại phần đã làm, sửa rồi gọi complete_task.", { id, title: safe(task.title), name: failed.name, n: FAILS_PER_LEVEL, from, to: next }), [me]);
+      return { done: false, text: tr("❌ Kiểm tra {name} trượt lần {n}. Task được chuyển sang mức {to} và sẽ được làm tiếp ở lượt mới. Hãy dừng sửa và kết thúc lượt này ngay.", { name: failed.name, n: FAILS_PER_LEVEL, to: next }) };
+    }
+
+    state.hold = true;
+    this.noteIssue({ kind: "friction", source: "limit", title: trVi("Task trượt kiểm tra ở mọi mức nên chờ người dùng"), worker: me });
+    tell(tr("🛑 Task [{id}] \"{title}\": kiểm tra {name} trượt ({why}) và không còn mức cao hơn.", { id, title: safe(task.title), name: failed.name, why }), []);
+    state.question = this.askUser(me, {
+      question: tr("Task [{id}] \"{title}\" chưa qua kiểm tra {name}. Làm gì tiếp?", { id, title: safe(task.title).slice(0, 200), name: failed.name }),
+      options: [
+        { label: tr("Thử lại"), description: tr("worker làm tiếp, đếm lại từ đầu") },
+        { label: tr("Chấp nhận dù chưa đạt"), description: tr("đánh dấu xong, mở các task phụ thuộc") },
+        { label: tr("Để đó"), description: tr("không làm tiếp cho tới khi bạn nhắn vào task") },
+      ],
+    }, id).id;
+    this.saveChecks();
+    this.saveTasks();
+    return { done: false, text: tr("❌ Kiểm tra {name} vẫn trượt và không còn mức cao hơn. Người dùng đã được hỏi. Hãy kết thúc lượt và chờ.", { name: failed.name }) };
+  }
+
+  /** The owner's answer to a task whose checks failed at every level. Only the owner can accept a task that did not pass. */
+  private answerCheckQuestion(id: string, m: ChatMessage, item: { id: string; label: string }, via?: string): ChatMessage {
+    const state = this.taskChecks[id];
+    delete state.question;
+    if (item.id === "1") { state.hold = false; state.fails = 0; }
+    this.saveChecks();
+    const msg = this.post(HUMAN, tr("Tôi chọn {id}: {label}", { id: item.id, label: item.label }), {
+      replyTo: m.id, choice: { message: m.id, option: item.id }, to: item.id === "1" ? [m.from] : [], taskId: id, source: via });
+    if (item.id === "2" && this.tasks.get(id)?.status !== "done") {
+      state.hold = false;
+      this.saveChecks();
+      this.closeTask(m.from, id, tr("⚠️ Người dùng chấp nhận dù kiểm tra chưa đạt: {names}", { names: state.names.join(", ") }), msg.chain);
+    }
+    else this.saveTasks();
+    return msg;
+  }
+
+  /** The owner writing in a held task (or naming it) lets work go on. */
+  private releaseHold(taskId: string | undefined, text: string) {
+    for (const [id, state] of Object.entries(this.taskChecks)) {
+      if (!state.hold || (id !== taskId && !text.split(/[^\w]+/).includes(id))) continue;
+      state.hold = false;
+      state.fails = 0;
+      delete state.question;
+      this.saveChecks();
+      this.saveTasks();
+    }
   }
 
   async respondApproval(id: string, allow: boolean): Promise<void> {
@@ -539,6 +729,7 @@ export class Room extends EventEmitter<RoomEvents> {
   /** Stops everything a worker is doing or about to do. */
   stop(workerId: string) {
     this.deps.scheduler.cancelQueued(`${workerId}:`);
+    for (const c of this.checking.values()) if (c.worker === workerId) c.abort.abort();
     for (const [key, r] of this.running) if (key.startsWith(`${workerId}:`)) r.abort.abort();
     for (const key of [...this.inbox.keys()]) if (key.startsWith(`${workerId}:`)) this.inbox.delete(key);
     for (const [key, t] of [...this.debounce]) if (key.startsWith(`${workerId}:`)) { clearTimeout(t); this.debounce.delete(key); }
@@ -647,18 +838,20 @@ export class Room extends EventEmitter<RoomEvents> {
   }
 
   private notifyAssignee(t: Task, readOnly?: boolean, chain?: string) {
+    const checks = this.taskChecks[t.id]?.names;
     if (readOnly) {
       // Created during an untrusted-trigger turn: record it, but wait for a human to start the assignee.
       this.post(SYSTEM, tr("Task [{id}] \"{title}\" đã được giao cho {assignee} nhưng CHƯA kích hoạt vì tạo từ nguồn không tin cậy. Hãy xem lại rồi nhắn \"@{assignee} làm task {id}\" để bắt đầu.", { id: t.id, title: t.title, assignee: t.assignee }), { taskId: t.id, readOnly: true, alert: true, chain });
       return;
     }
-    this.post(SYSTEM, tr("@{assignee} bạn được giao task [{id}] \"{title}\". {description}\nHãy claim_task rồi bắt đầu.", { assignee: t.assignee, id: t.id, title: t.title, description: t.description }), { taskId: t.id, chain });
+    this.post(SYSTEM, tr("@{assignee} bạn được giao task [{id}] \"{title}\". {description}\nHãy claim_task rồi bắt đầu.", { assignee: t.assignee, id: t.id, title: t.title, description: t.description })
+      + (checks?.length ? " " + tr("Task chỉ xong khi các kiểm tra này đạt: {names}.", { names: checks.join(", ") }) : ""), { taskId: t.id, chain });
   }
 
   private saveTasks() {
     const list = this.tasks.list();
     this.deps.store.saveTasks(list);
-    this.emit("tasks", list);
+    this.emit("tasks", this.taskViews());
   }
 
   private isRepeat(workerId: string, text: string, chain: string): boolean {
@@ -1033,7 +1226,7 @@ export class Room extends EventEmitter<RoomEvents> {
         onCwd: (c) => { approvalCwd = c; },
         onRateLimit: () => this.plan?.touch(account.id),
         autonomy: this.autonomyOf(worker.id),
-        effort: worker.provider === "claude" ? effort : undefined,
+        effort,
         maxTurns: worker.provider === "claude" ? this.deps.config.limits.maxModelTurns || undefined : undefined,
         onActivity: (a) => {
           lastActive = this.now();

@@ -36,6 +36,8 @@ export function buildClaudeOptions(
     allowedTools: [...allowed, "mcp__agentroom"],
     ...(req.readOnly ? { disallowedTools: READ_ONLY_DENY } : {}),
     mcpServers: { agentroom: { type: "http", url: req.mcpUrl } },
+    // The SDK's newer default sends the servers in a request that Claude Code before 2.1.326 cannot read; people run their own CLI, of any age.
+    mcpServersDelivery: "argv",
     // A worker needs the room's MCP server and nothing else. Without this the CLI also connects the account's claude.ai connectors
     // (Figma, Docs, …) and loads their tool definitions into every session. Set AGENTROOM_KEEP_CONNECTORS=1 to keep them.
     ...(process.env.AGENTROOM_KEEP_CONNECTORS === "1" ? {} : { strictMcpConfig: true, settings: { disableClaudeAiConnectors: true } }),

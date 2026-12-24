@@ -109,7 +109,8 @@ export class LocalApiServer {
     }
     if (req.method === "POST" && url.pathname === "/v1/tasks") {
       const b = await this.body(req); if (typeof b.title !== "string" || !b.title.trim()) return json(res, 400, { error: "title_required" });
-      return json(res, 201, this.options.room.createTask(HUMAN, { title: b.title, description: b.description, assignee: b.assignee, dependsOn: b.dependsOn }));
+      return json(res, 201, this.options.room.createTask(HUMAN, { title: b.title, description: b.description, assignee: b.assignee, dependsOn: b.dependsOn,
+        checks: Array.isArray(b.checks) ? b.checks.filter((c: unknown) => typeof c === "string") : undefined }));
     }
     return json(res, 404, { error: "not_found" });
   }

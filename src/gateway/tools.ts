@@ -122,7 +122,7 @@ const none = { files: "none", network: "local", process: "none", secrets: "none"
 export const AGENTROOM_TOOL_MANIFESTS: ToolManifestV1[] = [
   roomTool("ask_user", "Ask the user", "network", none, false),
   roomTool("claim_task", "Claim a task", "write", none, true),
-  roomTool("complete_task", "Complete a task", "write", none, true),
+  roomTool("complete_task", "Complete a task", "write", { ...none, process: "spawn" }, true),
   roomTool("create_task", "Create a task", "write", none, false),
   roomTool("forget", "Delete memory", "destructive", { ...none, files: "delete" }, true),
   roomTool("journal", "Append journal", "write", { ...none, files: "write" }, false),

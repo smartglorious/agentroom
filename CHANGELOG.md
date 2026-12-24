@@ -3,6 +3,13 @@
 Mỗi phiên bản có một mục ở đây **và** README được cập nhật cho khớp (bản cài `.vsix`, bảng tính năng, danh sách tài liệu, settings). `test/readme.test.ts` kiểm tra điều này.
 
 ## Chưa phát hành
+- **Nghiệm thu task và leo mức model** (`docs/CHECKS.md`). Task có thể mang kiểm tra có tên; `complete_task` chạy chúng và chỉ đánh dấu xong khi đạt. Trượt hai lần thì task lên mức kế tiếp trong `levels`, hết mức thì hỏi người dùng. Lệnh chỉ khai báo được trên máy người dùng: setting `agentroom.checks` hoặc `agentroom-daemon checks`. Không khai báo thì hành vi và danh sách tool gửi cho model không đổi. Đã chạy một lần với Claude thật (`npm run test:live -- checks`: Haiku trượt hai lần, Sonnet làm xong); chưa với VS Code thật hay Windows.
+- **`effort` của `levels` giờ có hiệu lực với Codex** (trước đây bị bỏ qua). Worker Codex đã khai báo `effort` sẽ chạy theo giá trị đó. Mới kiểm tra bằng CLI giả.
+- **Câu trả lời của Codex** không còn bị một ghi chú tiến độ (`phase: commentary`) đến sau ghi đè.
+- **SDK:** Claude Agent SDK 0.3.309 → 0.3.358, Codex SDK 0.164.0 → 0.180.0. Vẫn truyền máy chủ MCP qua dòng lệnh (`mcpServersDelivery: "argv"`) vì cách mặc định mới cần Claude Code từ 2.1.326.
+- **Vá phụ thuộc gián tiếp có lỗ hổng** (`tar`, `hono`, `semver`…): `npm audit` không còn báo gì. `tar` 7 không có bản vá nên `overrides` đưa `node-gyp` lên 13.2.0. Hệ quả: nền tảng không có sẵn bản dựng SQLite (phải tự biên dịch) cần Node 22 trở lên; Node 20 trên các nền tảng có sẵn bản dựng vẫn chạy.
+- **`npm run bench:ladder`:** so "luôn model mạnh" với "leo mức" bằng model giả, không tốn quota. Đây là mô phỏng theo giả định, không phải số đo model.
+- Ví dụ `levels` trong tài liệu dùng Opus 5.6 và Sonnet 5.6.
 - **Không còn thread im lặng khi chạm giới hạn độ sâu.** Khi một worker nhắc worker khác nhưng chuỗi đã đạt `maxAgentHops`, phòng đăng một thông báo 🧯 (một lần cho mỗi chuỗi) nêu tên người bị cắt và cách tiếp tục. Hành vi đánh thức không đổi; để chuỗi đi xa hơn, tăng `agentroom.maxAgentHops`. Test `hop-drop-notice` đỏ khi bỏ sửa.
 - **Báo cáo của worker gửi coordinator đi qua giới hạn độ sâu** (`maxAgentHops`): ở độ sâu tới hạn, worker vẫn đánh thức coordinator; các tin worker→worker giữ nguyên. Giới hạn số lượt chuỗi (`chainTurns`) không đổi; test `router-escalation` đỏ khi bỏ sửa.
 - **Sửa `SQLITE_CONSTRAINT: UNIQUE constraint failed: tasks.workspace_id, tasks.id` ở chế độ `durable`.** Một lượt có `taskId` tạo sẵn một dòng `tasks` (chỗ giữ, không có sự kiện); khi tasks.json có cùng id, lần khởi động sau importer chèn lần thứ hai và lỗi. Giờ importer điền vào dòng chỗ giữ đó (upsert). Test `task-placeholder` đỏ khi bỏ sửa.

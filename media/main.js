@@ -163,6 +163,7 @@
         card.append(el("b", null, `[${t.id}] ${t.title}`));
         const spent = taskCost(t.id);
         card.append(el("div", "meta", `${t.assignee ? "@" + t.assignee : tr("chưa giao")}${t.dependsOn.length ? " · " + tr("cần {ids}", { ids: t.dependsOn.join(", ") }) : ""}${spent ? " · " + usd(spent) : ""}`));
+        if (t.checks) card.append(el("div", "meta", tr("kiểm tra: {names}", { names: t.checks.join(", ") }) + (t.status === "done" ? "" : t.checkHold ? " · " + tr("chờ bạn quyết định") : t.checkFails ? " · " + tr("trượt {n} lần", { n: t.checkFails }) : "")));
         if (t.result) card.append(el("div", "result", t.result));
         c.append(card);
       }

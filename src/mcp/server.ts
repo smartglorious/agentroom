@@ -101,10 +101,12 @@ export class AgentRoomMcp {
       description: "Liệt kê task trên bảng. mine=true chỉ lấy task của bạn.",
       inputSchema: { mine: z.boolean().default(false) },
     }, async ({ mine }) => {
-      const tasks = room.tasks.list().filter((t) => !mine || t.assignee === me);
+      const tasks = room.taskViews().filter((t) => !mine || t.assignee === me);
       return text(JSON.stringify(tasks, null, 2));
     });
 
+    // Offered only when the owner declared checks, so everyone else's tool list (sent on every turn) does not grow.
+    const checkNames = room.checkNames();
     server.registerTool("create_task", {
       description: "Tạo task mới, có thể giao cho đồng đội (assignee = worker id) và khai báo task phụ thuộc.",
       inputSchema: {
@@ -113,6 +115,7 @@ export class AgentRoomMcp {
         assignee: z.string().optional(),
         dependsOn: z.array(z.string()).default([]),
         level: z.enum(["low", "mid", "high"]).optional().describe("Độ khó; người nhận chạy model tương ứng"),
+        ...(checkNames.length ? { checks: z.array(z.string()).optional().describe(`Kiểm tra phải đạt thì task mới xong: ${checkNames.join(", ")}`) } : {}),
       },
     }, async (args) => effect("create_task", args, async () => {
       try { return text(JSON.stringify(room.createTask(me, args))); } catch (e) { return fail(e); }
@@ -163,7 +166,7 @@ export class AgentRoomMcp {
       description: "Đánh dấu task xong kèm kết quả. Các task phụ thuộc sẽ tự được mở và người phụ trách được báo.",
       inputSchema: { id: z.string(), result: z.string() },
     }, async ({ id, result }) => effect("complete_task", { id, result }, async () => {
-      try { return text(JSON.stringify(room.completeTask(me, id, result))); } catch (e) { return fail(e); }
+      try { const r = await room.finishTask(me, id, result); return r.done ? text(JSON.stringify(r.change)) : text(r.text); } catch (e) { return fail(e); }
     }));
   }
 }

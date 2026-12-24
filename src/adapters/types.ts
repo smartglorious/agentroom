@@ -37,7 +37,7 @@ export interface TurnRequest {
   autonomy?: Autonomy;
   /** Claude: stop the turn after this many model calls and return what it has (undefined or 0 = no limit). */
   maxTurns?: number;
-  /** Claude: reasoning effort for this turn (set by the task's level). Not sent to other endpoints. */
+  /** Reasoning effort for this turn (set by the task's level). Not sent to other endpoints. */
   effort?: Effort;
 }
 

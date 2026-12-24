@@ -240,7 +240,7 @@ Sửa file ngoài vùng của mình: hãy nhờ người phụ trách qua @menti
 
 ### 4.7 Luật model theo độ khó của task (tùy chọn)
 
-1. Chỉ cấu hình `levels` cho worker **Claude** chạy code. Account `baseUrl` dùng tên model của cổng đó (không có `effort`); Với Codex chỉ có `model` của mức (chưa kiểm chứng), không có `effort`.
+1. Chỉ cấu hình `levels` cho worker **Claude** chạy code. Account `baseUrl` dùng tên model của cổng đó (không có `effort`); với Codex, cả `model` và `effort` của mức đều được gửi (chưa kiểm chứng với Codex thật).
 2. Mẫu bảo thủ: `low: { model: <model rẻ>, effort: low }`, `mid: { effort: medium }`, `high: { effort: high }` (cùng model). Chỉ thêm model đắt hơn cho `high` khi đã đo ảnh hưởng đến hạn mức.
 3. Ghi vào `instructions` của lead khi nào dùng mức nào, và rằng task chọn `low` sai thì tạo lại ở mức cao hơn. Không chắc thì `mid`. AgentRoom không tự chấm độ khó.
 4. Mức của task không đổi sau khi tạo. Task không có `level` chạy như cũ.
@@ -290,7 +290,7 @@ Sửa file ngoài vùng của mình: hãy nhờ người phụ trách qua @menti
 | `useSkills` | | danh sách tên skill | `[]` | skill **thật** được bật (phải tồn tại) |
 | `model` | | chuỗi | mặc định của CLI | |
 | `fallback` | | danh sách account | `[]` | account dự phòng (cùng provider và cùng host) để chạy tiếp **khi account của worker bị giới hạn** (rate limit, gói hết, hết ngân sách ngày). Tự chuyển, báo trong chat, và tự quay về account chính khi nó dùng được. Mỗi account dự phòng có session riêng; `model:` của worker không được gửi sang account có `baseUrl` |
-| `levels` | | object | không có | Model và độ nỗ lực suy luận theo độ khó của task: `levels: { low: { model: claude-haiku-5-5, effort: low }, mid: { model: claude-sonnet-5-5 }, high: { model: claude-opus-5-5, effort: high } }`. Người tạo task (thường là lead) đặt `level: low\|mid\|high` ở `create_task`; các lượt của người nhận trên task đó chạy theo mức tương ứng. Task không có level dùng `model` của worker. Mỗi model có cache riêng nên đổi model thì session của task đó bắt đầu lại (không đọc lại cache cũ); `effort` chỉ áp cho Claude, không gửi tới account `baseUrl`, và trên Opus/Sonnet/Haiku 5.5 đổi effort giữ nguyên cache |
+| `levels` | | object | không có | Model và độ nỗ lực suy luận theo độ khó của task: `levels: { low: { model: claude-haiku-5-5, effort: low }, mid: { model: claude-sonnet-5-6 }, high: { model: claude-opus-5-6, effort: high } }`. Người tạo task (thường là lead) đặt `level: low\|mid\|high` ở `create_task`; các lượt của người nhận trên task đó chạy theo mức tương ứng. Task không có level dùng `model` của worker. Mỗi model có cache riêng nên đổi model thì session của task đó bắt đầu lại (không đọc lại cache cũ); `effort` áp cho Claude và Codex, không gửi tới account `baseUrl`, và trên Opus/Sonnet/Haiku 5.5 đổi effort giữ nguyên cache |
 | `contextLimit` | | số nguyên | `150000` (điều phối viên: tắt) | token context mà sau đó session Claude bị thay bằng session mới để tiết kiệm hạn mức; `0` = không bao giờ |
 | `instructions` | | chuỗi (dùng `\|` cho nhiều dòng) | `""` | |
 | `allowedTools` | | danh sách chuỗi | `[Read, Grep, Glob]` | chỉ Claude |
@@ -442,7 +442,7 @@ workers:
 
   - id: be
     # …như trên…
-    model: claude-sonnet-5-5
+    model: claude-sonnet-5-6
     levels:
       low:  { model: claude-haiku-5-5, effort: low }
       mid:  { effort: medium }

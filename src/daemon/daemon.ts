@@ -22,6 +22,7 @@ import { TurnInspector } from "../core/inspector";
 import { RoomLock } from "../core/lock";
 import { MemoryStore } from "../core/memory";
 import { Room } from "../core/room";
+import { liveChecks } from "../core/checks";
 import { Scheduler } from "../core/scheduler";
 import { SkillDrafts, SkillRegistry, checkWorkerSkills, skillSources } from "../core/skills";
 import type { HostDef } from "../core/types";
@@ -206,6 +207,7 @@ export async function startDaemon(o: DaemonOptions): Promise<DaemonHandle> {
         set: (id, m) => store.update((f) => { f.autonomy = { ...f.autonomy, [`${o.root}|${id}`]: m }; }),
       },
       planProbe: o.planProbe ?? makePlanProbe({ claude: () => findExecutable("claude", settings().claudePath), codex: cli("codex") }),
+      checks: liveChecks(() => store.read().checks, o.root, (msg) => log(tr("Khai báo kiểm tra không hợp lệ: {msg}", { msg }))),
       planPollMs: () => settings().planPollMinutes * 60_000,
     });
     await room.initializeHybridMemory();
