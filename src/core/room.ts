@@ -15,6 +15,7 @@ import type { GuardVerdict, PluginManager } from "./plugins";
 import type { RoomStateStore } from "./store";
 import type { SessionMeta } from "./store";
 import { TaskBoard, type TaskChange } from "./tasks";
+import { GoalDriver, type GoalView, goalArgs, parseGoalCommand } from "./goal";
 import { FAILS_PER_LEVEL, MAX_CHECKS_PER_TASK, type CheckDef, type CheckDefs, type CheckResult, type TaskCheckState, nextLevel, runCheck } from "./checks";
 import { ApprovalRequest, ChatMessage, ChoiceSet, HUMAN, Provider, RoomConfig, SYSTEM, TASK_LEVELS, Task, TaskLevel, TaskView, TurnUsage, Worker, WorkerStatus } from "./types";
 import { nextMidnight, UsageStore } from "./usage";
@@ -79,6 +80,8 @@ export interface RoomDeps {
   checks?: () => CheckDefs;
   /** How long complete_task waits for the checks before they go on in the background (tool calls have a 30 s ceiling). */
   checkWaitMs?: number;
+  /** How long the room must be quiet before a running goal is looked at (tests shorten it). */
+  goalPokeMs?: number;
   /** Durable approval boundary used to restore a pending decision after process restart. */
   approvalPersistence?: {
     request(input: { stepId: string; action: unknown; display: unknown; expiresAt: number; at: number }): Promise<{ id: string; state: "pending" | "allowed" | "denied" | "expired" }>;
@@ -93,6 +96,7 @@ export interface RoomEvents {
   approval: [ApprovalRequest];
   approvalResolved: [string];
   tasks: [TaskView[]];
+  goal: [GoalView | undefined];
   usage: [];
   plan: [];
   autonomy: [];
@@ -184,6 +188,9 @@ export class Room extends EventEmitter<RoomEvents> {
   private taskChecks: Record<string, TaskCheckState>;
   /** Checks running now, by task id. */
   private checking = new Map<string, { worker: string; abort: AbortController }>();
+  private readonly goals: GoalDriver;
+  /** Conversations that had a turn while a goal was running: once it is halted they wake nobody else. */
+  private goalChains = new Set<string>();
   private readonly dispatcherId = `room-${randomUUID()}`;
   private recoveryTimer?: NodeJS.Timeout;
   /** Changes when everything is stopped: a recovery still reading the database then must not start turns or a new timer. */
@@ -218,6 +225,25 @@ export class Room extends EventEmitter<RoomEvents> {
       this.saveChecks();
       this.post(SYSTEM, tr("⚠️ Kiểm tra của task [{id}] bị ngắt khi phòng khởi động lại, task chưa xong. Nhắn worker trong task để chạy lại.", { id }), { to: [], taskId: id, alert: true });
     }
+    this.goals = new GoalDriver({
+      now: () => this.now(),
+      lead: () => this.workers.find((w) => w.coordinator)?.id,
+      say: (text, o) => { this.post(SYSTEM, safe(redactSecrets(text)), { to: o.to ? [o.to] : [], alert: o.alert }); },
+      ask: (lead, question, options) => this.askUser(lead, { question: safe(redactSecrets(question)), options }).id,
+      tasks: () => this.taskViews(),
+      waiting: (goal) => this.waitingForOwner(goal.startedAt, goal.tasks),
+      busy: () => !!(this.running.size || this.scheduled.size || this.inbox.size || this.debounce.size || this.checking.size || this.approvals.size),
+      check: async (lead, goal, abort) => {
+        const key = `goal:${goal.id}`;
+        this.checking.set(key, { worker: lead, abort });
+        try { return await this.runChecks(lead, goal.checks, abort.signal); } finally { this.checking.delete(key); }
+      },
+      checkNames: () => this.checkNames(),
+      save: (goal) => { deps.store.saveGoal?.(goal); this.emit("goal", this.goals.view()); },
+      audit: (entry) => deps.store.appendAudit(entry),
+      pokeMs: deps.goalPokeMs,
+    }, deps.store.loadGoal?.());
+    this.goals.resumeAfterRestart();
     if (deps.planProbe) {
       this.plan = new PlanMonitor({
         accounts: deps.config.accounts,
@@ -398,6 +424,7 @@ export class Room extends EventEmitter<RoomEvents> {
       messages: this.messages.slice(-200),
       statuses: [...this.statuses.values()],
       tasks: this.taskViews(),
+      goal: this.goals.view(),
       approvals: [...this.approvals.values()].map((a) => a.req).concat([...this.restoredApprovals.values()]),
       drafts: this.deps.skillDrafts.list(),
       plans: this.plan?.list() ?? [],
@@ -442,8 +469,11 @@ export class Room extends EventEmitter<RoomEvents> {
     const target = opts.replyTo ? this.messages.find((m) => m.id === opts.replyTo) : undefined;
     const replyBack = from === HUMAN && target && this.hasWorker(target.from) && !parseMentions(text, this.workers).length ? [target.from] : undefined;
     // A slash command registered by a plugin is for the plugin, not for the workers.
-    const command = from === HUMAN && !opts.to ? this.deps.plugins?.matchCommand(text) : undefined;
-    const routed = command ? [] : opts.to ? opts.to.filter((id) => this.hasWorker(id)) : replyBack ?? (readOnly ? [] : route({ from, text, depth }, this.workers, { ...this.deps.options, maxFanout: this.deps.config.limits.maxFanout }));
+    // Typed words in reply to the goal's question mean "go on, and know this".
+    const goal = from !== HUMAN || opts.to || opts.choice ? undefined
+      : goalArgs(text) ?? (opts.replyTo && opts.replyTo === this.goals.state?.question?.id && !parseMentions(text, this.workers).length ? { note: text } : undefined);
+    const command = goal === undefined && from === HUMAN && !opts.to ? this.deps.plugins?.matchCommand(text) : undefined;
+    const routed = command || goal !== undefined ? [] : opts.to ? opts.to.filter((id) => this.hasWorker(id)) : replyBack ?? (readOnly ? [] : route({ from, text, depth }, this.workers, { ...this.deps.options, maxFanout: this.deps.config.limits.maxFanout }));
     // A worker that already woke somebody with post_message and then says the same in its final answer would wake them twice: once is enough.
     const to = opts.alreadyWoken?.length && !opts.to ? routed.filter((id) => !opts.alreadyWoken!.includes(id)) : routed;
     const taskId = opts.taskId ?? (from === HUMAN ? target?.taskId : undefined);
@@ -454,14 +484,41 @@ export class Room extends EventEmitter<RoomEvents> {
       id, chain, ts: this.now(), from, text, to, depth, taskId, turnId: opts.turnId, readOnly: readOnly || undefined, source: opts.source, alert: opts.alert || undefined,
       ...(target ? { replyTo: target.id } : {}), ...(opts.options ? { options: opts.options } : {}), ...(opts.choice ? { choice: opts.choice } : {}),
     };
-    if (from === HUMAN && !opts.choice) this.releaseHold(taskId, text);
+    if (from === HUMAN && !opts.choice && goal === undefined) this.releaseHold(taskId, text);
     this.messages.push(msg);
     this.deps.store.appendMessage(msg);
     this.emit("message", msg);
     for (const id of to) this.deliver(id, msg);
     this.noteHopDrop(msg, chain);
     if (command) void this.runChatCommand(command, msg.id);
+    if (goal !== undefined) this.runGoal(goal, id);
+    else if (!readOnly && this.hasWorker(from)) this.goals.heard(from, text);
     return msg;
+  }
+
+  /** `/goal …` typed by the owner. Never reached by a worker, a schedule or a webhook: those do not post as the user. */
+  private runGoal(args: string | { note: string }, chain: string) {
+    let out: string;
+    try { out = this.goals.command(typeof args === "string" ? parseGoalCommand(args) : { kind: "continue", text: args.note.slice(0, 2000) }); } catch (e) { out = `⚠️ ${e instanceof Error ? e.message : String(e)}`; }
+    this.post(SYSTEM, safe(redactSecrets(out)), { to: [], chain });
+  }
+
+  /** The same for a caller that shows the reply itself (Telegram). */
+  goalCommand(args: string, via?: string): string {
+    const asked = this.post(HUMAN, `/goal ${args}`.trim(), { source: via });
+    return [...this.messages].reverse().find((m) => m.from === SYSTEM && m.chain === asked.id)?.text ?? "";
+  }
+
+  /** A worker's question without any later word of the owner, or a task that waits for their decision. */
+  private waitingForOwner(since: number, tasks: string[]): boolean {
+    if (tasks.some((id) => this.taskChecks[id]?.hold && this.tasks.get(id)?.status !== "done")) return true;
+    for (let i = this.messages.length - 1; i >= 0 && this.messages[i].ts >= since; i--) {
+      const m = this.messages[i];
+      if (m.options) return true;
+      // Looking at the goal is no answer; anything else the owner writes is.
+      if (m.from === HUMAN && !/^(status)?$/i.test(goalArgs(m.text) ?? "-")) return false;
+    }
+    return false;
   }
 
   /** Runs a plugin's chat command and shows its reply as a system notice (no @, so it wakes nobody). */
@@ -507,9 +564,15 @@ export class Room extends EventEmitter<RoomEvents> {
     if (this.messages.some((x) => x.choice?.message === messageId)) throw new Error(tr("Câu hỏi này đã được trả lời"));
     const item = m.options.items.find((i) => i.id === optionId);
     if (!item) throw new Error(tr("Không có lựa chọn này"));
+    const pick = tr("Tôi chọn {id}: {label}", { id: item.id, label: item.label });
+    if (this.goals.owns(messageId)) {
+      const msg = this.post(HUMAN, pick, { replyTo: m.id, choice: { message: m.id, option: item.id }, to: [], source: via });
+      this.goals.answer(messageId, optionId);
+      return msg;
+    }
     const checked = Object.keys(this.taskChecks).find((id) => this.taskChecks[id].question === messageId);
     if (checked) return this.answerCheckQuestion(checked, m, item, via);
-    return this.post(HUMAN, tr("Tôi chọn {id}: {label}", { id: item.id, label: item.label }), { replyTo: m.id, choice: { message: m.id, option: item.id }, to: [m.from], taskId: m.taskId, source: via });
+    return this.post(HUMAN, pick, { replyTo: m.id, choice: { message: m.id, option: item.id }, to: [m.from], taskId: m.taskId, source: via });
   }
 
   /** A short quote of a message, for the prompt of whoever is being replied to. */
@@ -533,6 +596,7 @@ export class Room extends EventEmitter<RoomEvents> {
     if (unknown.length) throw new Error(tr("Không có kiểm tra {names}. Đang có: {known}. Chỉ chủ máy khai báo được kiểm tra.", { names: unknown.join(", "), known: known.join(", ") || "—" }));
     if (checks.length > MAX_CHECKS_PER_TASK) throw new Error(tr("Mỗi task có tối đa {n} kiểm tra", { n: MAX_CHECKS_PER_TASK }));
     const t = this.tasks.create({ title: args.title, description: args.description, assignee: args.assignee, dependsOn: args.dependsOn, level: args.level, createdBy: me });
+    if (!this.isReadOnlyRunning(me)) this.goals.addTask(t.id);
     if (checks.length) { this.taskChecks[t.id] = { names: checks, fails: 0 }; this.saveChecks(); }
     this.saveTasks();
     if (t.assignee && t.status === "todo" && t.assignee !== me) {
@@ -623,7 +687,7 @@ export class Room extends EventEmitter<RoomEvents> {
     void work.then((w) => { delete state.running; this.saveChecks(); if (w) this.settleChecks(me, id, result, w.failed, chain, true); }).catch((e) => {
       this.noteIssue({ kind: "error", source: "turn", title: trVi("Không ghi được kết quả kiểm tra của task"), detail: e instanceof Error ? e.message : String(e), worker: me });
       this.post(SYSTEM, tr("⚠️ Task [{id}]: không hoàn tất được sau khi kiểm tra: {msg}", { id, msg: safe(e instanceof Error ? e.message : String(e)) }), { to: [], alert: true, taskId: id });
-    });
+    }).finally(() => this.goals.poke());
     return { done: false, text: tr("Kiểm tra ({names}) vẫn đang chạy. Task CHƯA xong. Hãy kết thúc lượt; nếu trượt bạn sẽ nhận tin nhắn trong task này.", { names: state.names.join(", ") }) };
   }
 
@@ -754,6 +818,7 @@ export class Room extends EventEmitter<RoomEvents> {
 
   /** Stops everything a worker is doing or about to do. */
   stop(workerId: string) {
+    this.goals.interrupt(tr("bạn dừng worker {id}", { id: workerId }));
     this.deps.scheduler.cancelQueued(`${workerId}:`);
     for (const c of this.checking.values()) if (c.worker === workerId) c.abort.abort();
     for (const [key, r] of this.running) if (key.startsWith(`${workerId}:`)) r.abort.abort();
@@ -764,6 +829,7 @@ export class Room extends EventEmitter<RoomEvents> {
 
   stopAll() {
     this.recoveryEpoch++;
+    this.goals.interrupt(tr("tất cả worker bị dừng hoặc phòng đóng"));
     if (this.recoveryTimer) { clearTimeout(this.recoveryTimer); this.recoveryTimer = undefined; }
     this.workers.forEach((w) => this.stop(w.id));
   }
@@ -879,6 +945,7 @@ export class Room extends EventEmitter<RoomEvents> {
     const list = this.tasks.list();
     this.deps.store.saveTasks(list);
     this.emit("tasks", this.taskViews());
+    this.goals.poke();
   }
 
   private isRepeat(workerId: string, text: string, chain: string): boolean {
@@ -968,6 +1035,14 @@ export class Room extends EventEmitter<RoomEvents> {
   /** True when a message from one worker to another must not start more work (conversation too long, or task too expensive). */
   private overLimit(msg: ChatMessage): boolean {
     const lim = this.deps.config.limits;
+    if (msg.chain && this.goals.halted && this.goalChains.has(msg.chain)) {
+      const key = `goal:${msg.chain}`;
+      if (!this.stopNotes.has(key)) {
+        this.stopNotes.add(key);
+        this.post(SYSTEM, tr("🧯 Mục tiêu đang dừng nên các worker không gọi nhau làm tiếp phần này. Nhắn worker để tiếp tục riêng việc đó, hoặc /goal continue."), { to: [], chain: msg.chain });
+      }
+      return true;
+    }
     if (msg.chain && (this.chainTurns.get(msg.chain) ?? 0) >= lim.chainTurns) {
       this.announceStop(`chain:${msg.chain}`, tr("🧯 Các worker đã trao đổi {chainTurns} lượt cho tin nhắn này của bạn nên tôi tạm dừng để tránh tốn token vô ích. Nhắn lại (hoặc @tên-worker …) để tiếp tục. Đổi giới hạn bằng limits.chainTurns trong workers.yaml.", { chainTurns: lim.chainTurns }), msg.chain);
       return true;
@@ -1070,6 +1145,7 @@ export class Room extends EventEmitter<RoomEvents> {
         else if (this.statuses.get(worker.id)?.state !== "error" && ![...this.scheduled].some((k) => k.startsWith(`${worker.id}:`))) {
           this.setStatus(worker.id, "idle");
         }
+        this.goals.poke();
       });
   }
 
@@ -1105,6 +1181,8 @@ export class Room extends EventEmitter<RoomEvents> {
     const readOnly = batch.some((m) => m.readOnly);
     const chain = batch[0].chain ?? batch[0].id;
     this.running.set(key, { abort, depth, readOnly, chain, workspaceId: durable?.step.workspaceId, stepId: durable?.stepId });
+    const goalId = readOnly ? undefined : this.goals.activeId;
+    if (goalId) { if (this.goalChains.size > 2000) this.goalChains.clear(); this.goalChains.add(chain); }
     this.chainTurns.set(chain, (this.chainTurns.get(chain) ?? 0) + 1);
     if (this.chainTurns.size > 2000) this.chainTurns.delete(this.chainTurns.keys().next().value!);
     this.budgetPaused.delete(accountId);
@@ -1152,6 +1230,7 @@ export class Room extends EventEmitter<RoomEvents> {
         unitPriceVersion: usage?.unitPriceVersion, providerRequestId: usage?.providerRequestId,
         durationMs: this.now() - startedAt, tools, error: error ?? null,
       });
+      this.goals.spent(goalId, usage ? stored.costUsd : 0);
       // The Inspector shows what THIS turn cost: the store turns Claude's cumulative session cost into that difference.
       if (record) this.deps.inspector.save({ ...record, usage: usage && stored.costUsd !== undefined ? { ...usage, costUsd: stored.costUsd } : usage, error, context });
     };
@@ -1284,6 +1363,7 @@ export class Room extends EventEmitter<RoomEvents> {
       // A reply to other workers that carries nothing new ("[NOOP]", or the same words as before in this conversation)
       // is not posted: it would only wake someone to answer it. A human's message is always answered.
       const text = result.text.trim();
+      if (!readOnly) this.goals.heard(worker.id, text);
       const agentOnly = batch.every((m) => m.from !== HUMAN);
       const noop = agentOnly && isNoop(text);
       const repeat = agentOnly && !noop && !!text && this.isRepeat(worker.id, text, chain);

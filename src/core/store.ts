@@ -1,3 +1,4 @@
+import type { GoalState } from "./goal";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ScheduleState } from "./cron";
@@ -25,6 +26,8 @@ export interface RoomStateStore {
   /** Checks per task id. Kept apart from the tasks, whose fields are projected one by one into SQLite. */
   loadTaskChecks?(): Record<string, TaskCheckState>;
   saveTaskChecks?(state: Record<string, TaskCheckState>): void;
+  loadGoal?(): GoalState | undefined;
+  saveGoal?(goal: GoalState): void;
   loadSessions(): Record<string, string>;
   saveSessions(sessions: Record<string, string>): void;
   loadSessionMeta(): Record<string, SessionMeta>;
@@ -40,6 +43,7 @@ export interface RoomStateStore {
  *   chat.jsonl     — append-only message log
  *   tasks.json     — task board snapshot
  *   taskchecks.json — acceptance checks per task (names, failures, open question)
+ *   goal.json      — the owner's current (or last) goal
  *   sessions.json  — "<worker>:<thread>" → provider session/thread id (for resume)
  *   cursors.json   — last message id each worker has seen
  *   schedules.json — cron bookkeeping (last runs, disabled schedules)
@@ -75,6 +79,9 @@ export class RoomStore implements RoomStateStore {
 
   loadTaskChecks(): Record<string, TaskCheckState> { return this.readJson("taskchecks.json", {}); }
   saveTaskChecks(s: Record<string, TaskCheckState>) { this.writeJson("taskchecks.json", s); }
+
+  loadGoal(): GoalState | undefined { return this.readJson<GoalState | undefined>("goal.json", undefined); }
+  saveGoal(g: GoalState) { this.writeJson("goal.json", g); }
 
   loadSessions(): Record<string, string> { return this.readJson("sessions.json", {}); }
   saveSessions(s: Record<string, string>) { this.writeJson("sessions.json", s); }

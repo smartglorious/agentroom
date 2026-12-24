@@ -25,6 +25,7 @@ Trạng thái và các nút (Ghép cặp, PIN, Tắt) nằm ở đầu tab **Má
 | Nhắn bình thường | Gửi cho worker điều phối (`lead`) |
 | `@be làm API đăng nhập` | Gọi đúng worker `be` |
 | `/status` | Ai đang làm gì, ở máy nào, chi phí hôm nay, số thẻ chờ duyệt |
+| `/goal …` | Đặt, xem, sửa, tiếp tục hoặc dừng mục tiêu của cả đội, xem `GOALS.md` |
 | `/tasks` · `/cost` | Task đang mở · chi phí và ngân sách hôm nay |
 | `/mode` · `/mode <id> manual\|auto` | Mức tự chủ của từng worker; **chỉ hạ được** từ điện thoại, nâng (Auto/Full) phải ở máy tính |
 | `/plan` · `/plan refresh` | Hạn mức gói Claude/Codex còn lại và giờ reset (đọc lại ngay với `refresh`) |

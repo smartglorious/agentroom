@@ -140,3 +140,7 @@ nav .badge { display: inline-block; min-width: 14px; padding: 0 4px; border-radi
 .setting input[type="number"] { width: 8em; }
 .setting .slabel { font-weight: 600; font-size: 1em; }
 .setting .tag { font-size: .85em; opacity: .85; padding: 0 5px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.5)); border-radius: 3px; }
+#goal { padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border); }
+#goal .row { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+#goal .row b { flex: 1; min-width: 12em; overflow-wrap: anywhere; }
+#goal .meta { font-size: 11px; opacity: .75; }

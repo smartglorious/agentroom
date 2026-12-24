@@ -752,3 +752,14 @@ test("phone: Telegram's own reply on a worker message answers that message; an u
   } finally { r.stop(); }
 });
 const roomReplies = (room: ReturnType<typeof makeRoom>["room"]) => room.snapshot().messages.filter((m) => m.from === "user" && m.replyTo);
+
+test("telegram: /goal sets a goal from the phone and answers there", async () => {
+  const r = await rig();
+  try {
+    r.tg.userSays(USER, "/goal --max 2 làm trang chủ");
+    await until(() => r.tg.texts(USER).some((t) => t.includes("🎯 làm trang chủ") && t.includes("$2.00")), 3000, "reply");
+    assert.equal(r.room.snapshot().goal?.status, "active");
+    r.tg.userSays(USER, "/goal stop");
+    await until(() => r.room.snapshot().goal?.status === "cancelled", 3000, "stopped");
+  } finally { r.stop(); r.room.stopAll(); }
+});

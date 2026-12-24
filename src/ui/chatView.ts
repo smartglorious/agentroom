@@ -120,6 +120,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       sub(room, "approval", (req) => ({ type: "approval", req }));
       sub(room, "approvalResolved", (id) => ({ type: "approvalResolved", id }));
       sub(room, "tasks", (tasks) => ({ type: "tasks", tasks }));
+      sub(room, "goal", (goal) => ({ type: "goal", goal }));
       sub(room, "usage", () => this.usagePayload());
     }
     sub(room, "drafts", (drafts) => ({ type: "drafts", drafts }));
@@ -156,6 +157,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           else if (event.type === "approval") this.post({ type: "approval", req: event.data });
           else if (event.type === "approval_resolved") this.post({ type: "approvalResolved", id: (event.data as { id?: unknown })?.id });
           else if (event.type === "tasks") this.post({ type: "tasks", tasks: event.data });
+          else if (event.type === "goal") this.post({ type: "goal", goal: event.data });
           else if (event.type === "usage") this.post(this.usagePayload());
         }, signal);
       } catch { /* reconnect below; cursor replay prevents gaps */ }
@@ -283,6 +285,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   <nav>
     <button data-tab="chat" class="on">Chat</button><button data-tab="tasks">Tasks</button><button data-tab="cost">${tr("Chi phí")}</button><button data-tab="sched">${tr("Lịch")}</button><button data-tab="hosts">${tr("Máy")}</button><button data-tab="profile">${tr("Hồ sơ")}<span id="draftBadge" hidden></span></button><button data-tab="settings">${tr("Cài đặt")}</button><button id="flag" class="flag" title="${tr("Ghi một vấn đề / lỗi")}">⚑</button>
   </nav>
+  <div id="goal" hidden></div>
   <main id="chat" class="tab"></main>
   <section id="tasks" class="tab" hidden></section>
   <section id="cost" class="tab" hidden></section>
