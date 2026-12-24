@@ -3,7 +3,7 @@
 Mỗi phiên bản có một mục ở đây **và** README được cập nhật cho khớp (bản cài `.vsix`, bảng tính năng, danh sách tài liệu, settings). `test/readme.test.ts` kiểm tra điều này.
 
 ## Chưa phát hành
-- **Nghiệm thu task và leo mức model** (`docs/CHECKS.md`). Task có thể mang kiểm tra có tên; `complete_task` chạy chúng và chỉ đánh dấu xong khi đạt. Trượt hai lần thì task lên mức kế tiếp trong `levels`, hết mức thì hỏi người dùng. Lệnh chỉ khai báo được trên máy người dùng: setting `agentroom.checks` hoặc `agentroom-daemon checks`. Không khai báo thì hành vi và danh sách tool gửi cho model không đổi. Chưa chạy với Claude thật, VS Code thật hay Windows.
+- **Nghiệm thu task và leo mức model** (`docs/CHECKS.md`). Task có thể mang kiểm tra có tên; `complete_task` chạy chúng và chỉ đánh dấu xong khi đạt. Trượt hai lần thì task lên mức kế tiếp trong `levels`, hết mức thì hỏi người dùng. Lệnh chỉ khai báo được trên máy người dùng: setting `agentroom.checks` hoặc `agentroom-daemon checks`. Không khai báo thì hành vi và danh sách tool gửi cho model không đổi. Đã chạy một lần với Claude thật (`npm run test:live -- checks`: Haiku trượt hai lần, Sonnet làm xong); chưa với VS Code thật hay Windows.
 - **`effort` của `levels` giờ có hiệu lực với Codex** (trước đây bị bỏ qua). Worker Codex đã khai báo `effort` sẽ chạy theo giá trị đó. Mới kiểm tra bằng CLI giả.
 - **Câu trả lời của Codex** không còn bị một ghi chú tiến độ (`phase: commentary`) đến sau ghi đè.
 - **SDK:** Claude Agent SDK 0.3.309 → 0.3.358, Codex SDK 0.164.0 → 0.180.0. Vẫn truyền máy chủ MCP qua dòng lệnh (`mcpServersDelivery: "argv"`) vì cách mặc định mới cần Claude Code từ 2.1.326.

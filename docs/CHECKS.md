@@ -66,4 +66,5 @@ Theo mô phỏng, leo mức có lợi khi phần lớn task dễ và **đắt h�
 ## Đã kiểm chứng và chưa
 
 - **Đã:** test tự động với model giả và tiến trình thật trên Linux (đạt, trượt, leo mức, hỏi người dùng, chạy nền, dừng, khởi động lại, chỉ-đọc, qua MCP), và mô phỏng ở trên.
-- **Chưa:** Claude thật, Codex thật, VS Code thật, Windows, và mức tiết kiệm thật.
+- **Đã, với Claude thật (24/12/2026, Linux, một lần chạy, 0,064 USD):** `npm run test:live -- checks`. Haiku 5.5 trượt lần 1, sửa và gọi lại ngay trong lượt, trượt lần 2; task lên mức kế tiếp, Sonnet 5.6 làm tiếp ở session mới và đạt. Kiểm tra được dựng để trượt đúng hai lần (mỗi lần lộ thêm một yêu cầu), nên việc này chứng minh cơ chế chạy đúng, không nói gì về tỷ lệ trượt hay mức tiết kiệm.
+- **Chưa:** hỏi người dùng khi hết mức và kiểm tra chạy nền với Claude thật, Codex thật, VS Code thật, Windows, và mức tiết kiệm thật.

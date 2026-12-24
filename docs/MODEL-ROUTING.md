@@ -38,7 +38,7 @@ Nguồn là bài viết và tài liệu công khai; nhiều con số là của c
 
 ## Chưa kiểm chứng
 
-Mức tiết kiệm thật chưa đo (có mô phỏng bằng model giả ở `CHECKS.md`). Opus 5.6 và Sonnet 5.6 cùng giá với bản 5.5 theo bảng giá Anthropic (12/2026); ví dụ trên đã đổi sang 5.6 nhưng chưa chạy thử trong AgentRoom. Rủi ro chính là chọn mức quá thấp rồi phải làm lại: nên bắt đầu với `low` cho việc cơ học rõ ràng và theo dõi tỷ lệ task phải làm lại. Chưa chạy với Claude thật. Model không hỗ trợ `effort` có thể bị CLI hạ về mức thấp hơn gần nhất hoặc bỏ qua (theo tài liệu), chưa thử từng model.
+Mức tiết kiệm thật chưa đo (có mô phỏng bằng model giả ở `CHECKS.md`). Opus 5.6 và Sonnet 5.6 cùng giá với bản 5.5 theo bảng giá Anthropic (12/2026); trong ví dụ trên, Haiku 5.5 và Sonnet 5.6 đã chạy thử một lần trong AgentRoom (xem `CHECKS.md`), Opus 5.6 thì chưa. Rủi ro chính là chọn mức quá thấp rồi phải làm lại: nên bắt đầu với `low` cho việc cơ học rõ ràng và theo dõi tỷ lệ task phải làm lại. Chưa chạy với Claude thật. Model không hỗ trợ `effort` có thể bị CLI hạ về mức thấp hơn gần nhất hoặc bỏ qua (theo tài liệu), chưa thử từng model.
 
 ## Nguồn
 
