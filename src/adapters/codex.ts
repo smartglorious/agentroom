@@ -80,6 +80,7 @@ export class CodexAdapter implements AgentAdapter {
     const threadOpts: ThreadOptions = {
       workingDirectory: req.cwd,
       model: req.worker.model,
+      ...(req.effort ? { modelReasoningEffort: req.effort } : {}),
       sandboxMode: req.readOnly ? "read-only" : codexSandbox(req.autonomy ?? "manual", req.worker.sandbox),
       approvalPolicy: "never",
       skipGitRepoCheck: true,
@@ -99,7 +100,7 @@ export class CodexAdapter implements AgentAdapter {
         if (it.type === "command_execution" && e.type === "item.started") req.onActivity(`Bash ${it.command}`);
         else if (it.type === "file_change" && e.type === "item.completed") req.onActivity(`Edit ${it.changes.map((c) => c.path).join(", ")}`);
         else if (it.type === "mcp_tool_call" && e.type === "item.started") req.onActivity(`${it.tool} ${summarizeInput(it.arguments)}`.trim());
-        else if (it.type === "agent_message" && e.type === "item.completed") text = it.text;
+        else if (it.type === "agent_message" && e.type === "item.completed") { if (it.phase !== "commentary" || !text) text = it.text; }
       } else if (e.type === "turn.completed") usage = codexUsage(e.usage, req.worker.model, this.prices());
       else if (e.type === "turn.failed") throw new Error(`Codex: ${e.error.message}`);
       else if (e.type === "error") throw new Error(`Codex: ${e.message}`);

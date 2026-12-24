@@ -7,14 +7,18 @@ Từ 0.14.16. Mỗi task có thể có một mức độ khó (`low`, `mid`, `hi
 ```yaml
 workers:
   - id: be
-    model: claude-sonnet-5-5          # dùng khi task không có level và cho chat thường
+    model: claude-sonnet-5-6          # dùng khi task không có level và cho chat thường
     levels:
       low:  { model: claude-haiku-5-5, effort: low }
       mid:  { effort: medium }         # không ghi model = giữ model của worker
-      high: { model: claude-opus-5-5, effort: high }
+      high: { model: claude-opus-5-6, effort: high }
 ```
 
 Người tạo task (thường là lead) đặt `level` khi gọi `create_task`. Để lead biết khi nào dùng mức nào, ghi vào `instructions` của lead, ví dụ: "level low: đổi tên, sửa chính tả, chạy lệnh có sẵn; mid: tính năng thông thường, sửa lỗi rõ ràng; high: thiết kế, lỗi khó tái hiện, đụng nhiều module". Quy tắc là của bạn; AgentRoom không tự chấm độ khó bằng model (một quyết định "chưa chắc" thì người dùng hoặc lead quyết).
+
+**Leo mức khi có bằng chứng:** task có gắn kiểm tra (`checks`, xem `CHECKS.md`) mà trượt hai lần ở một mức thì tự lên mức kế tiếp có model hoặc effort khác. Không có kiểm tra thì không có gì tự leo.
+
+**Codex:** `effort` của mức được gửi cho Codex (`model_reasoning_effort`); trước đây bị bỏ qua, nên worker Codex đã khai báo `effort` trong `levels` sẽ bắt đầu chạy theo giá trị đó. Đã kiểm tra bằng CLI giả, chưa với Codex thật; model Codex không hỗ trợ mức đó có thể báo lỗi.
 
 ## Vì sao chọn ở ranh giới task (và không đổi giữa chừng)
 
@@ -34,7 +38,7 @@ Nguồn là bài viết và tài liệu công khai; nhiều con số là của c
 
 ## Chưa kiểm chứng
 
-Mức tiết kiệm thật chưa đo. Rủi ro chính là chọn mức quá thấp rồi phải làm lại: nên bắt đầu với `low` cho việc cơ học rõ ràng và theo dõi tỷ lệ task phải làm lại. Chưa chạy với Claude thật. Model không hỗ trợ `effort` có thể bị CLI hạ về mức thấp hơn gần nhất hoặc bỏ qua (theo tài liệu), chưa thử từng model.
+Mức tiết kiệm thật chưa đo (có mô phỏng bằng model giả ở `CHECKS.md`). Opus 5.6 và Sonnet 5.6 cùng giá với bản 5.5 theo bảng giá Anthropic (12/2026); ví dụ trên đã đổi sang 5.6 nhưng chưa chạy thử trong AgentRoom. Rủi ro chính là chọn mức quá thấp rồi phải làm lại: nên bắt đầu với `low` cho việc cơ học rõ ràng và theo dõi tỷ lệ task phải làm lại. Chưa chạy với Claude thật. Model không hỗ trợ `effort` có thể bị CLI hạ về mức thấp hơn gần nhất hoặc bỏ qua (theo tài liệu), chưa thử từng model.
 
 ## Nguồn
 

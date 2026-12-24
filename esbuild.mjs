@@ -28,7 +28,7 @@ const esm = {
 };
 
 const configs = bench
-  ? [{ ...cjs, entryPoints: ["test/bench/main.ts"], outfile: "out-bench/main.js", sourcemap: false }]
+  ? [{ ...cjs, entryPoints: ["test/bench/main.ts", "test/bench/ladder.ts"], outdir: "out-bench", sourcemap: false }]
   : tests
   ? [
       { ...cjs, entryPoints: readdirSync("test").filter((f) => f.endsWith(".test.ts") || f === "fake-runner-main.ts").map((f) => `test/${f}`), outdir: "out-test" },

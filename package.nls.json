@@ -26,6 +26,7 @@
   "cfg.memoryBudgetChars": "Maximum characters of SOUL + memory + journal put into the persona each turn.",
   "cfg.storage.mode": "Storage migration gate. legacy uses files only; verify creates a checked SQLite shadow; durable additionally enables restart-safe Run/Step execution after verification.",
   "cfg.inspector.keepTurns": "Number of most recent turns kept for the Context Inspector (0 = off). The folder holds code, so it is git-ignored.",
+  "cfg.checks": "Acceptance checks per project folder: a task that names one is done only when its command passes. The command runs on this machine without asking, on code the workers wrote. Example: {\"/path/to/project\": {\"test\": {\"command\": [\"npm\", \"test\"], \"timeoutSec\": 300}}}",
   "cfg.pricing": "Price table to estimate Codex cost, USD per 1 million tokens. Example: {\"gpt-5.4\": {\"input\": 2.5, \"cachedInput\": 0.25, \"output\": 10}}. Models not in the table get no cost.",
   "cfg.hookPort": "Webhook port (listens on 127.0.0.1 only).",
   "cfg.telegram.enabled": "Turn on the Telegram channel (control and get notifications from your phone). Can only be set in user settings, not in the workspace. The bot token is kept in VS Code's secret storage.",

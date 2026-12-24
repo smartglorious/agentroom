@@ -196,6 +196,9 @@ export interface Task {
   updatedAt: number;
 }
 
+/** A task as shown to people and workers: with the state of its checks. */
+export interface TaskView extends Task { checks?: string[]; checkFails?: number; checkHold?: boolean }
+
 export type WorkerState = "idle" | "queued" | "working" | "waiting_approval" | "rate_limited" | "over_budget" | "error";
 
 export interface WorkerStatus {

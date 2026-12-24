@@ -26,6 +26,7 @@
   "cfg.memoryBudgetChars": "Số ký tự tối đa của SOUL + trí nhớ + nhật ký đưa vào persona mỗi lượt.",
   "cfg.storage.mode": "Cổng migration storage. legacy chỉ dùng file; verify tạo SQLite bóng đã kiểm tra; durable bật thêm Run/Step phục hồi qua restart sau khi verify thành công.",
   "cfg.inspector.keepTurns": "Số lượt gần nhất lưu cho Context Inspector (0 = tắt). Thư mục lưu chứa code nên bị git ignore.",
+  "cfg.checks": "Kiểm tra theo thư mục project: task có gắn kiểm tra chỉ xong khi lệnh đạt. Lệnh chạy trên máy này không hỏi lại, trên mã do worker viết. Ví dụ: {\"/path/to/project\": {\"test\": {\"command\": [\"npm\", \"test\"], \"timeoutSec\": 300}}}",
   "cfg.pricing": "Bảng giá để ước tính chi phí Codex, USD cho 1 triệu token. Ví dụ: {\"gpt-5.4\": {\"input\": 2.5, \"cachedInput\": 0.25, \"output\": 10}}. Model không có trong bảng sẽ không có chi phí.",
   "cfg.hookPort": "Cổng webhook (chỉ nghe trên 127.0.0.1).",
   "cfg.telegram.enabled": "Bật kênh Telegram (điều khiển và nhận thông báo từ điện thoại). Chỉ đặt được trong cài đặt người dùng, không đặt được trong workspace. Token bot lưu trong kho bí mật của VS Code.",

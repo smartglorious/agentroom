@@ -1,6 +1,7 @@
 import { tr } from "../core/i18n";
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { CheckDefs } from "../core/checks";
 import type { PairedUser, TelegramSettings } from "../channels/telegram/service";
 
 /** Everything the daemon keeps outside the repo. Lives in ~/.agentroom/daemon.json, mode 0600. */
@@ -27,6 +28,8 @@ export interface DaemonFile {
   trusted?: string[];
   /** "<root>|<worker>" → the mode the user chose with `agentroom-daemon autonomy`. */
   autonomy?: Record<string, "manual" | "auto" | "full">;
+  /** "<root>" → acceptance checks declared with `agentroom-daemon checks`. */
+  checks?: Record<string, CheckDefs>;
 }
 
 export const DEFAULT_SETTINGS: DaemonSettings = {
