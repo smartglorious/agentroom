@@ -150,6 +150,21 @@
     $("replybar").replaceChildren();
   }
 
+  // ---------- goal ----------
+  const goalText = (g) => (g.text.length > 160 ? g.text.slice(0, 159) + "…" : g.text);
+  function renderGoal() {
+    const box = $("goal"), g = state.goal;
+    box.hidden = !g || (g.status !== "active" && g.status !== "held");
+    box.replaceChildren();
+    if (box.hidden) return;
+    const row = el("div", "row");
+    row.append(el("b", null, "🎯 " + goalText(g)));
+    const say = (args) => send({ type: "send", text: "/goal " + args });
+    if (g.status === "held") row.append(btn(tr("Làm tiếp"), () => say("continue"), "small"));
+    row.append(btn(tr("Dừng mục tiêu"), () => say("stop"), "small"));
+    box.append(row, el("div", "meta", `${g.status === "held" ? "⏸ " + (g.reason || tr("tạm dừng")) + " · " : ""}${usd(g.spent)} / ${usd(g.capUsd)} · ${tr("{n} / {max} lượt", { n: g.turns, max: g.capTurns })} · task ${g.tasksDone}/${g.tasksTotal}`));
+  }
+
   // ---------- tasks ----------
   function renderTasks() {
     const box = $("tasks");
@@ -576,12 +591,13 @@
         state.byId.clear(); state.answers.clear(); clearReply();
         if (!data.state) {
           $("chat").append(el("p", "empty", tr("Chưa có .agentroom/workers.yaml. Chạy lệnh “AgentRoom: Tạo cấu hình workers mẫu”.")));
-          state.workers = []; renderTeam(); return;
+          state.workers = []; state.goal = null; renderGoal(); renderTeam(); return;
         }
         const s = data.state;
         state.workers = s.workers;
         state.statuses = Object.fromEntries(s.statuses.map((x) => [x.id, x]));
         state.tasks = s.tasks;
+        state.goal = s.goal || null; renderGoal();
         state.drafts = s.drafts;
         state.accounts = s.accounts;
         state.todayByWorker = s.todayByWorker;
@@ -600,6 +616,7 @@
       case "message": renderMessage(data.msg); break;
       case "status": state.statuses[data.status.id] = data.status; renderTeam(); break;
       case "tasks": state.tasks = data.tasks; renderTasks(); break;
+      case "goal": state.goal = data.goal || null; renderGoal(); break;
       case "plans": state.plans = data.plans; renderCost(); break;
       case "workers": state.workers = data.workers; renderTeam(); break;
       case "optionError": document.querySelector(`.options[data-msg="${CSS.escape(data.messageId)}"]`)?.querySelectorAll("button").forEach((b) => (b.disabled = false)); break;

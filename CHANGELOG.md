@@ -2,6 +2,9 @@
 
 Mỗi phiên bản có một mục ở đây **và** README được cập nhật cho khớp (bản cài `.vsix`, bảng tính năng, danh sách tài liệu, settings). `test/readme.test.ts` kiểm tra điều này.
 
+## Chưa phát hành
+- **`/goal`: giao mục tiêu cho cả đội** (`docs/GOALS.md`). Lead làm hoặc chia task; phòng tự gọi lead làm tiếp cho tới khi kiểm tra cuối đạt (hoặc bạn xác nhận), và dừng hỏi bạn khi chạm trần chi phí/lượt (mặc định $5, 60 lượt), bế tắc hoặc lead báo vướng. Chỉ bạn đặt, sửa, tiếp tục hoặc dừng được, trong chat hoặc Telegram. Không dùng thì không có gì thay đổi, và worker không phải nạp thêm tool nào.
+
 ## 0.15.0
 - **Sửa lỗi khi dừng phòng ở chế độ `durable`:** lần phục hồi hẹn giờ đang đọc SQLite lúc cơ sở dữ liệu đóng gây lỗi không ai bắt (`SQLite connection is closed`, thấy ở CI Windows), và có thể đặt lại hẹn giờ sau khi đã dừng. Giờ dừng là dừng hẳn; lỗi phục hồi khi phòng đang chạy được ghi vào danh sách vấn đề.
 - **Kiểm tra nghiệm thu chạy được cho worker trên máy khác** (`hosts:`): lệnh chạy ở máy đó, trong thư mục của worker; mất kết nối không tính là worker trượt. Đã thử qua SSH thật với model giả (`e2e-sshchecks`).

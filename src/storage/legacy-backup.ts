@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSy
 import { basename, join, relative, resolve } from "node:path";
 
 export const LEGACY_STATE_FILES = [
-  "chat.jsonl", "tasks.json", "taskchecks.json", "sessions.json", "sessionmeta.json", "cursors.json", "schedules.json",
+  "chat.jsonl", "tasks.json", "taskchecks.json", "goal.json", "sessions.json", "sessionmeta.json", "cursors.json", "schedules.json",
   "usage.jsonl", "audit.jsonl", "audit.1.jsonl",
 ] as const;
 

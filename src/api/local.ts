@@ -42,6 +42,7 @@ export class LocalApiServer {
     bind("message", (v) => this.push("message", v));
     bind("status", (v) => this.push("status", v));
     bind("tasks", (v) => this.push("tasks", v));
+    bind("goal", (v) => this.push("goal", v));
     bind("usage", () => this.push("usage", this.options.room.snapshot().todayByWorker));
     bind("approval", (v) => this.push("approval", v));
     bind("approvalResolved", (v) => this.push("approval_resolved", { id: v }));

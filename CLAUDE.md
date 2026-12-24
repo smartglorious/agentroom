@@ -18,10 +18,10 @@ npm run bench:tokens   # đo token trước/sau mỗi thay đổi liên quan pro
 
 ## Bản đồ
 
-- `src/core/` lõi không phụ thuộc VS Code: `room.ts` (điều phối), `router.ts`, `scheduler.ts`, `tasks.ts`, `prompt.ts`, `memory.ts`, `skills.ts`, `usage.ts`, `plan.ts` (hạn mức gói), `autonomy.ts` (chính sách Manual/Auto/Full), `checks.ts` (kiểm tra nghiệm thu task và leo mức), `cron.ts`, `cleanup.ts`, `issues.ts` (gom lỗi cục bộ), `i18n.ts` + `i18n-en.ts` (hai ngôn ngữ), `plugins.ts` (điểm mở rộng), `webhooks.ts`, `lock.ts`, `config.ts`.
+- `src/core/` lõi không phụ thuộc VS Code: `room.ts` (điều phối), `router.ts`, `scheduler.ts`, `tasks.ts`, `prompt.ts`, `memory.ts`, `skills.ts`, `usage.ts`, `plan.ts` (hạn mức gói), `autonomy.ts` (chính sách Manual/Auto/Full), `checks.ts` (kiểm tra nghiệm thu task và leo mức), `goal.ts` (mục tiêu của cả phòng), `cron.ts`, `cleanup.ts`, `issues.ts` (gom lỗi cục bộ), `i18n.ts` + `i18n-en.ts` (hai ngôn ngữ), `plugins.ts` (điểm mở rộng), `webhooks.ts`, `lock.ts`, `config.ts`.
 - `src/adapters/` Claude (Agent SDK), Codex, remote. `src/remote/` runner và SSH. `src/channels/telegram/`. `src/daemon/`. `src/mcp/` server MCP của phòng. `src/storage/` (SQLite, migration, importer, Run/Step bền vững; chỉ nạp khi `agentroom.storage.mode` ≠ `legacy`), `src/context/` (Context Broker, TaskPacket), `src/memory/` (trí nhớ lai), `src/gateway/` (model gateway, sổ chi phí), `src/security/` (phê duyệt bền vững), `src/api/` (API cục bộ `/v1`). `src/ui/` + `media/` giao diện.
 - `test/` test đơn vị; `scripts/live/` kịch bản thật; `scripts/validate-agentroom.mjs` (bản sao nằm ở Phụ lục A của `docs/SETUP-GUIDE.md`: sửa một nơi thì cập nhật nơi kia).
-- Tài liệu: `docs/DESIGN.md`, `SETUP-GUIDE.md`, `MULTI-MACHINE.md`, `TELEGRAM.md`, `DAEMON.md`, `PLAN-USAGE.md`, `AUTONOMY.md`, `PLAN-v0.8-tokens.md`, `CLEANUP.md`, `ISSUES.md`, `I18N.md`, `EXTENSIONS.md`, `MODEL-ROUTING.md`, `CHECKS.md`, `DAEMON-VPS.md`, `STORAGE-MODES.md`, `BENCH-CACHEWRITE.md`, `BENCH-ROOM.md`, `PLAN-R2.md` (đề xuất, chưa có mã), `NEXTGEN-M5-M7.md`, `ROADMAP.md` (việc sẽ làm sau).
+- Tài liệu: `docs/DESIGN.md`, `SETUP-GUIDE.md`, `MULTI-MACHINE.md`, `TELEGRAM.md`, `DAEMON.md`, `PLAN-USAGE.md`, `AUTONOMY.md`, `PLAN-v0.8-tokens.md`, `CLEANUP.md`, `ISSUES.md`, `I18N.md`, `EXTENSIONS.md`, `MODEL-ROUTING.md`, `CHECKS.md`, `GOALS.md`, `DAEMON-VPS.md`, `STORAGE-MODES.md`, `BENCH-CACHEWRITE.md`, `BENCH-ROOM.md`, `PLAN-R2.md` (đề xuất, chưa có mã), `NEXTGEN-M5-M7.md`, `ROADMAP.md` (việc sẽ làm sau).
 
 ## Quy tắc đã chốt (đừng phá)
 
@@ -40,6 +40,7 @@ npm run bench:tokens   # đo token trước/sau mỗi thay đổi liên quan pro
 
 13. **Plugin chỉ được làm chặt hơn, không bao giờ nới quyền** (`src/core/plugins.ts`): guard biến allow thành ask/deny, không ngược lại; guard lỗi = hỏi. Mã của plugin riêng nằm ngoài repo công khai (`src/plugins/private.ts` không được theo dõi ở đây).
 14. **Lệnh kiểm tra (`checks`) chỉ khai báo trên máy người dùng** (setting scope `machine` hoặc `daemon.json`), không bao giờ từ `workers.yaml`, repo hay tool; agent chỉ chọn theo tên. Không chạy được kiểm tra thì task chưa xong. Chỉ người dùng chấp nhận được task chưa đạt.
+15. **Mục tiêu (`/goal`) chỉ người dùng đặt, sửa, tiếp tục hoặc kết thúc.** Không có tool cho agent; dòng `[GOAL_DONE]` của lead chỉ là lời báo, phòng phải chạy kiểm tra cuối hoặc hỏi người dùng. Luôn có trần chi phí và trần lượt; khởi động lại hoặc bấm dừng thì tạm dừng, không tự chạy tiếp.
 
 ## Cách làm việc
 

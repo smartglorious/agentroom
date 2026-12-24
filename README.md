@@ -2,7 +2,7 @@
 
 Group chat cho một "đội" AI trong VS Code. Mỗi worker là một persona (vai trò, kỹ năng, tính cách, trí nhớ riêng) chạy trên Claude Code hoặc Codex. Nhiều worker dùng chung một account.
 
-Thiết kế và kế hoạch: `docs/DESIGN.md`, `docs/PLAN-v0.2.md`. **Nhiều máy / SSH: `docs/MULTI-MACHINE.md`. Điện thoại / Telegram: `docs/TELEGRAM.md`. Chạy không cần VS Code: `docs/DAEMON.md`. Hạn mức gói: `docs/PLAN-USAGE.md`. Mức tự chủ: `docs/AUTONOMY.md`. Reply và lựa chọn: `docs/REPLY-OPTIONS.md`. Bớt lượt: `docs/FEWER-TURNS.md`. Model theo độ khó task: `docs/MODEL-ROUTING.md`. Nghiệm thu task: `docs/CHECKS.md`. Daemon trên VPS: `docs/DAEMON-VPS.md`. Đo cache-write: `docs/BENCH-CACHEWRITE.md`, `docs/BENCH-ROOM.md`, `docs/PLAN-R2.md` (đề xuất, chưa có mã). Chế độ lưu trữ: `docs/STORAGE-MODES.md`. Dọn dẹp: `docs/CLEANUP.md`. Gom lỗi: `docs/ISSUES.md`. Hai ngôn ngữ: `docs/I18N.md`. Điểm mở rộng: `docs/EXTENSIONS.md`.** Để agent thiết lập cho một project có sẵn: `docs/SETUP-GUIDE.md`.
+Thiết kế và kế hoạch: `docs/DESIGN.md`, `docs/PLAN-v0.2.md`. **Nhiều máy / SSH: `docs/MULTI-MACHINE.md`. Điện thoại / Telegram: `docs/TELEGRAM.md`. Chạy không cần VS Code: `docs/DAEMON.md`. Hạn mức gói: `docs/PLAN-USAGE.md`. Mức tự chủ: `docs/AUTONOMY.md`. Reply và lựa chọn: `docs/REPLY-OPTIONS.md`. Bớt lượt: `docs/FEWER-TURNS.md`. Model theo độ khó task: `docs/MODEL-ROUTING.md`. Nghiệm thu task: `docs/CHECKS.md`. Mục tiêu cho cả đội: `docs/GOALS.md`. Daemon trên VPS: `docs/DAEMON-VPS.md`. Đo cache-write: `docs/BENCH-CACHEWRITE.md`, `docs/BENCH-ROOM.md`, `docs/PLAN-R2.md` (đề xuất, chưa có mã). Chế độ lưu trữ: `docs/STORAGE-MODES.md`. Dọn dẹp: `docs/CLEANUP.md`. Gom lỗi: `docs/ISSUES.md`. Hai ngôn ngữ: `docs/I18N.md`. Điểm mở rộng: `docs/EXTENSIONS.md`.** Để agent thiết lập cho một project có sẵn: `docs/SETUP-GUIDE.md`.
 
 ## Tính năng
 
@@ -15,6 +15,7 @@ Thiết kế và kế hoạch: `docs/DESIGN.md`, `docs/PLAN-v0.2.md`. **Nhiều 
 | **Mức tự chủ** | Mỗi worker chọn 🛡 Manual (hỏi mọi thao tác) · 🤖 Auto (tự duyệt việc an toàn trong thư mục của worker, chặn xóa file/hệ thống/sudo, hỏi khi không chắc) · ⚡ Full (không hỏi, trừ vài hành động phá máy; có hộp thoại cảnh báo, chỉ bạn bật được). Nhật ký quyết định ở `audit.jsonl`. **Auto không phải sandbox.** Xem `docs/AUTONOMY.md`. |
 | **Trả lời đúng tin, lựa chọn bằng nút** | Nút ↩ trên tin của worker: câu trả lời tới đúng tác giả, đúng phiên, kèm trích dẫn. Worker cần bạn chọn thì gọi `ask_user` và hiện nút; bấm là trả lời về đúng phiên đó. Cả trên Telegram. Xem `docs/REPLY-OPTIONS.md`. |
 | **Nghiệm thu task** | Task gắn kiểm tra có tên (lệnh do bạn khai báo trên máy mình) chỉ xong khi kiểm tra đạt; trượt hai lần thì lên mức model cao hơn, hết mức thì hỏi bạn. Tắt cho tới khi bạn khai báo. Xem `docs/CHECKS.md`. |
+| **Mục tiêu (`/goal`)** | Giao một việc lớn cho cả đội: phòng tự gọi lead làm tiếp tới khi kiểm tra cuối đạt hoặc bạn xác nhận, có trần chi phí và trần lượt, bế tắc thì hỏi bạn. Xem `docs/GOALS.md` |
 | **Ít lượt vô ích** | Các worker không còn nhắn qua lại vô tận: giới hạn lượt cho mỗi tin của bạn (`limits.chainTurns`), ngân sách theo task (`limits.usdPerTask`), `[NOOP]` thay cho "không có việc mới", chống lặp, gom tin đến cùng lúc vào một lượt. Xem `docs/FEWER-TURNS.md`. Task có thể có độ khó (`level`) để mỗi worker chạy model/effort phù hợp (`levels:`), xem `docs/MODEL-ROUTING.md`. |
 | **Tiếng Việt / English** | `agentroom.language` = `vi` (mặc định) · `en` · `auto`: giao diện chat, hộp thoại, tin hệ thống, Telegram và CLI daemon. Prompt gửi cho AI vẫn tiếng Việt. Xem `docs/I18N.md`. |
 | **Điểm mở rộng** | Plugin gộp vào bản build có thể thêm guard (chỉ làm chặt hơn: hỏi hoặc chặn, không bao giờ nới quyền), tab chỉ-xem, lệnh chat `/tên`, sự kiện sau khi duyệt, tên nhánh worktree và phần `ext:` trong cấu hình. Xem `docs/EXTENSIONS.md`. |
@@ -103,7 +104,7 @@ Schema đầy đủ: `docs/SETUP-GUIDE.md` (Bước 5.1). Mỗi worker còn có 
 | `agents/<id>/SOUL.md`, `MEMORY.md` | tính cách, trí nhớ dài hạn | ✔ |
 | `team/MEMORY.md` | trí nhớ chung | ✔ |
 | `agents/<id>/journal/` | nhật ký ngày | ✘ |
-| `state/` | chat, task, session, `usage.jsonl`, `turns/` (cho Inspector), `schedules.json`, `room.lock` | ✘ |
+| `state/` | chat, task, mục tiêu, session, `usage.jsonl`, `turns/` (cho Inspector), `schedules.json`, `room.lock` | ✘ |
 | `worktrees/`, `.plugin/` | worktree của worker, plugin skills tự sinh | ✘ |
 
 ### Settings

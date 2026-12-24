@@ -66,6 +66,7 @@ const help = (extra: string[] = []) => [
   tr("/status — worker đang làm gì · /tasks — việc đang mở · /cost — chi phí hôm nay"),
   tr("/mode — mức tự chủ của worker (chỉ hạ được từ đây) · /plan — hạn mức gói Claude/Codex còn lại (/plan refresh để đọc lại) · /stop <id|all> — dừng worker · /mute [30m|2h] · /unmute"),
   tr("/detail summary|full|alerts — mức chi tiết tin gửi về · /issue <mô tả> — ghi một vấn đề · /issues — vấn đề đang mở"),
+  tr("/goal <mục tiêu> — giao mục tiêu cho cả đội · /goal — xem tiến độ · /goal continue · /goal stop"),
   tr("/budget — cho account hết ngân sách chạy tiếp · /unpair — ngắt ghép cặp"),
   ...extra,
 ].join("\n");
@@ -366,6 +367,7 @@ export class TelegramService extends EventEmitter<{ change: [] }> {
         const open = room.snapshot().tasks.filter((t) => t.status !== "done");
         return void (await say(open.length ? open.slice(0, 15).map((t) => `[${t.id}] (${t.status}) ${t.title}${t.assignee ? ` — @${t.assignee}` : ""}`).join("\n") + (open.length > 15 ? "\n" + tr("… và {n} task nữa", { n: open.length - 15 }) : "") : tr("Không có task nào đang mở.")));
       }
+      case "goal": return void (await say(room.goalCommand(arg, "telegram")));
       case "cost": {
         const t = this.d.usage.summarize("today").totals;
         const accs = room.snapshot().accounts.filter((a) => a.budgetUsdPerDay).map((a) => `${a.id}: ${usd(a.spentToday)} / ${usd(a.budgetUsdPerDay!)}${a.paused ? " ⛔" : ""}`);
