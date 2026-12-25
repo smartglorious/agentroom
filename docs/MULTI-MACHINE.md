@@ -70,7 +70,7 @@ Có thể có nhiều worker trên cùng một máy, kể cả máy từ xa (gi�
 4. **Claude Code và/hoặc Codex CLI** đã cài và **đã đăng nhập** trên máy đó (hoặc `apiKeyEnv` trỏ tới biến môi trường có API key trên máy đó).
 5. **Clone repo** về `hosts.<tên>.repo` (hoặc `workdir`), đã `git pull` mới. Worker tạo nhánh từ `HEAD` của clone đó.
 6. Nếu `node`/`claude`/`codex` nằm ngoài PATH của login shell (thường gặp khi cài bằng nvm), đặt `node`, `claudePath`, `codexPath` là đường dẫn đầy đủ.
-7. Trong VS Code chạy **"AgentRoom: Kiểm tra kết nối các máy"** hoặc mở tab **Máy** → *Kiểm tra tất cả*. Lần đầu AgentRoom hỏi bạn có cho phép kết nối SSH tới máy đó không.
+7. Trong VS Code chạy **"AgentRoom: Kiểm tra kết nối các máy"** hoặc mở **Thêm → Máy** → *Kiểm tra tất cả*. Lần đầu AgentRoom hỏi bạn có cho phép kết nối SSH tới máy đó không.
 
 ## 4. Cách hoạt động
 

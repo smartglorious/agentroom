@@ -8,7 +8,7 @@ Cần Node ≥ 20 và `claude` / `codex` đã đăng nhập trên máy đó.
 
 ```bash
 node dist/daemon.mjs help                       # từ mã nguồn sau `npm run build`
-# hoặc đã cài .vsix:  node ~/.vscode/extensions/agentroom.agentroom-0.10.0/dist/daemon.mjs help
+# hoặc đã cài .vsix:  node ~/.vscode/extensions/agentroom.agentroom-<phiên bản>/dist/daemon.mjs help
 # hoặc:               npm link   →   agentroom-daemon help
 ```
 
@@ -54,13 +54,18 @@ Daemon dùng chung `RoomLock` (`.agentroom/state/room.lock`) với extension nê
 
 Lưu trong `~/.agentroom/daemon.json` (chế độ 0600, chứa cả token bot). Tên khóa trùng với VS Code:
 
-`detail`, `approveFromPhone`, `summaryChars`, `quietHours` (xem TELEGRAM.md mục 6), `hookPort`, `maxAgentHops`, `contextMessages`, `memoryBudgetChars`, `inspectorKeepTurns`, `planPollMinutes` (hạn mức gói, xem PLAN-USAGE.md), `claudePath`, `codexPath`, `pricing` (JSON).
+`detail`, `approveFromPhone`, `summaryChars`, `quietHours` (xem TELEGRAM.md mục 6), `hookPort`, `maxAgentHops`, `contextMessages`, `memoryBudgetChars`, `inspectorKeepTurns`, `agentDebounceMs`, `planPollMinutes` (hạn mức gói, xem PLAN-USAGE.md), `storageMode` (xem STORAGE-MODES.md), `language`, `claudePath`, `codexPath`, `pricing` (JSON).
 
 Giá trị sai bị từ chối ngay (`set detail everything` → "chỉ nhận: summary | full | alerts"). Nhóm Telegram và `claudePath`/`codexPath`/`pricing` có hiệu lực ngay; các khóa còn lại sau khi `kill -HUP` hoặc chạy lại.
 
 Token cũng có thể đặt bằng biến `AGENTROOM_TELEGRAM_TOKEN` (ưu tiên hơn file). `AGENTROOM_TELEGRAM_API` đổi địa chỉ Bot API (máy chủ Bot API tự dựng; token được gửi tới đó, chỉ đặt khi bạn tin nó).
 
 Bí mật webhook (`secretEnv` trong workers.yaml) đọc từ môi trường của daemon, ví dụ qua `EnvironmentFile` của systemd.
+
+### Kiểm tra task và mục tiêu
+
+- Kiểm tra nghiệm thu khai báo riêng cho daemon bằng `agentroom-daemon checks add --root <project> test 300 -- npm test` (`--root` phải đứng trước `--`, vì mọi thứ sau `--` là lệnh); khai báo trong VS Code không được dùng chung. Xem `CHECKS.md`.
+- `/goal` dùng được qua Telegram (`GOALS.md`). Daemon khởi động lại thì mục tiêu tạm dừng cho tới khi bạn nhắn `/goal continue`.
 
 ## 4. Máy từ xa (SSH)
 

@@ -13,4 +13,12 @@
 
 **Chưa quyết.** Đặt tên và chọn project mặc định thế nào cho ít nhầm nhất; có cho mỗi project ép dùng bot riêng không.
 
-Còn lại từ `PLAN-v0.8-tokens.md`: S3–S7, S9, S10.
+## Còn lại từ các kế hoạch cũ
+
+- `PLAN-v0.8-tokens.md`: S3–S7, S9, S10.
+- `DESIGN.md`: xem diff và merge worktree trong giao diện (4.1), tóm tắt ngữ cảnh dài (4.3), chọn mẫu đội (4.4), duyệt từng thao tác cho Codex (4.5), test trong VS Code thật (5.1), gói theo từng nền tảng (5.2).
+- `PLAN-R2.md`: đề xuất, chưa có mã.
+
+## Cần thử ở môi trường thật
+
+Mã đã có và có test tự động, nhưng chưa ai xác nhận: khung chat 0.17 trong VS Code thật, `/goal` chạy nhiều giờ, `/goal` và kiểm tra task với Codex thật, Telegram thật, và chế độ `durable` trên dữ liệu thật.

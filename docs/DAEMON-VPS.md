@@ -1,6 +1,6 @@
 # Cài AgentRoom daemon trên VPS cho một project mới
 
-Bản viết cho AgentRoom **0.14.16 (công khai) / 0.15.16 (pro)**. Dựa trên `docs/DAEMON.md` và mã nguồn của daemon. Mỗi bước có nhãn **[ĐÃ KIỂM]** (đã chạy thật trong kịch bản live của dự án) hoặc **[CHƯA KIỂM]** (đọc từ tài liệu/mã, chưa chạy trên VPS thật). Không bước nào cần dán token hay mật khẩu vào chat hay vào repo.
+Bản viết cho AgentRoom **0.17.1** (bản công khai). Dựa trên `docs/DAEMON.md` và mã nguồn của daemon. Mỗi bước có nhãn **[ĐÃ KIỂM]** (đã chạy thật trong kịch bản live của dự án) hoặc **[CHƯA KIỂM]** (đọc từ tài liệu/mã, chưa chạy trên VPS thật). Không bước nào cần dán token hay mật khẩu vào chat hay vào repo.
 
 ## 0. Daemon là gì và khi nào nên dùng
 
@@ -44,12 +44,13 @@ Dùng account có `baseUrl` (ví dụ DeepSeek)? Đặt khóa bằng **biến m�
 
 ## 4. Lấy daemon
 
-Daemon là một file tự chứa `dist/daemon.mjs` (đã nhúng SDK; chỉ cần `claude`/`codex` CLI trên máy). Chưa có gói npm; lấy từ `.vsix` (là file zip) ở máy bạn:
+Daemon là `dist/daemon.mjs` (đã nhúng SDK; cần `claude`/`codex` CLI trên máy). Ở chế độ lưu trữ `legacy` (mặc định) chỉ cần đúng file này. `verify` và `durable` cần bản từ 0.17.1 và SQLite trong `node_modules` của gói; thiếu thì daemon ghi `Storage … failed; using legacy files` vào log rồi chạy ở `legacy`. Chưa có gói npm; lấy từ `.vsix` (là file zip) ở máy bạn:
 
 ```bash
-# trên VPS, sau khi chép agentroom-0.14.16.vsix (hoặc agentroom-pro-0.15.16.vsix) lên bằng scp
+# trên VPS, sau khi chép agentroom-0.17.1.vsix lên bằng scp
 mkdir -p ~/agentroom-daemon && cd ~/agentroom-daemon
-unzip -o ~/agentroom-0.14.16.vsix 'extension/dist/daemon.mjs' 'extension/package.json'
+unzip -o ~/agentroom-0.17.1.vsix 'extension/dist/daemon.mjs' 'extension/package.json'
+# dùng storageMode verify/durable thì giải nén cả gói:  unzip -o ~/agentroom-0.17.1.vsix 'extension/*'
 ln -sf ~/agentroom-daemon/extension/dist/daemon.mjs ~/agentroom-daemon/daemon.mjs
 node ~/agentroom-daemon/extension/dist/daemon.mjs help        # phải in danh sách lệnh
 ```
