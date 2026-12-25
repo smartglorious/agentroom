@@ -106,6 +106,8 @@ export interface ConnectionDeps {
   spawn(): ProcessLike;
   /** Bytes sent when the host asks for the runner (ssh transport only). */
   runner?: Buffer;
+  /** "socket": the runner called us (see ws-hub.ts), so ssh advice would mislead. */
+  via?: "ssh" | "socket";
   prices?: () => Record<string, PriceEntry>;
   readyTimeoutMs?: number;
   pingMs?: number;
@@ -190,6 +192,10 @@ export class HostConnection extends EventEmitter<{ change: [] }> {
       });
       p.on("exit", (code) => {
         const tail = this.stderrTail.trim().split("\n").slice(-3).join(" | ").slice(0, 300);
+        if (this.deps.via === "socket") {
+          const why = tr("kết nối của runner bị đóng ({why})", { why: tail || tr("không có thông báo") });
+          return fail(why, why);
+        }
         fail(explainFailure(this.deps.spec, this.stderrTail, code, this.oldNode), tr("kết nối SSH bị đóng (mã {code})", { code }) + (tail ? `: ${tail}` : ""));
       });
     });
@@ -334,9 +340,12 @@ export interface HostStatus {
   repo?: string;
 }
 
+/** A way to reach one host. */
+export interface Transport { spawn(): ProcessLike; runner?: Buffer; via?: ConnectionDeps["via"]; timeouts?: Pick<ConnectionDeps, "readyTimeoutMs" | "pingMs" | "deadMs"> }
+
 export interface ManagerDeps {
   /** Builds the way to reach a host; defaults to ssh. */
-  spawnerFor?: (spec: HostDef) => { spawn(): ProcessLike; runner?: Buffer };
+  spawnerFor?: (spec: HostDef) => Transport;
   runner?: Buffer;
   /** Asked once per distinct host definition before the first connection. */
   confirm?: (spec: HostDef) => Promise<boolean>;
@@ -364,8 +373,8 @@ export class HostManager extends EventEmitter<{ change: [] }> implements AgentAd
     if (!c) {
       const spec = this.spec(name);
       if (!spec) throw new Error(tr("Không có host \"{name}\" trong hosts:", { name }));
-      const t = this.deps.spawnerFor?.(spec) ?? { spawn: sshSpawner(spec, this.deps.runner ?? Buffer.alloc(0)), runner: this.deps.runner };
-      c = new HostConnection({ spec, spawn: t.spawn, runner: t.runner, prices: this.deps.prices, log: this.deps.log, onRunnerUpload: () => this.deps.onRunnerUpload?.(name), ...this.deps.timeouts });
+      const t: Transport = this.deps.spawnerFor?.(spec) ?? { spawn: sshSpawner(spec, this.deps.runner ?? Buffer.alloc(0)), runner: this.deps.runner };
+      c = new HostConnection({ spec, spawn: t.spawn, runner: t.runner, via: t.via, prices: this.deps.prices, log: this.deps.log, onRunnerUpload: () => this.deps.onRunnerUpload?.(name), ...this.deps.timeouts, ...t.timeouts });
       c.on("change", () => this.emit("change"));
       this.conns.set(name, c);
     }

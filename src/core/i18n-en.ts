@@ -281,6 +281,7 @@ export const EN: Record<string, string> = {
   "[{name}] cài runner ({p} MB)…": "[{name}] installing runner ({p} MB)…",
   "Không tìm thấy lệnh `ssh` trên máy này. Cài OpenSSH client.": "The `ssh` command was not found on this machine. Install the OpenSSH client.",
   "Lỗi khởi động ssh: {message}": "Error starting ssh: {message}",
+  "kết nối của runner bị đóng ({why})": "the runner's connection closed ({why})",
   "kết nối SSH bị đóng (mã {code})": "SSH connection closed (code {code})",
   "Máy \"{name}\" không phản hồi (mất kết nối?).": "Machine \"{name}\" is not responding (connection lost?).",
   "Mất kết nối tới \"{name}\": {message}": "Lost connection to \"{name}\": {message}",

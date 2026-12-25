@@ -278,8 +278,10 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "1.90.0",
+    "@types/ws": "8.18.2",
     "esbuild": "^0.25.12",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "ws": "8.23.4"
   },
   "extensionKind": [
     "workspace"
