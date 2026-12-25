@@ -49,7 +49,10 @@ export function makeRoom(adapter: AgentAdapter, over: Partial<RoomDeps> = {}) {
   return { room: new Room(deps), deps: { ...deps, store }, dir, root };
 }
 
-export const idle = (room: Room) => new Promise<void>((resolve) => {
-  const check = () => (room.snapshot().statuses.every((s) => s.state === "idle" || s.state === "error" || s.state === "over_budget") ? resolve() : setTimeout(check, 10));
+/** Fails after a while instead of waiting for ever: a card nobody answers used to hang a whole CI job. */
+export const idle = (room: Room, maxMs = 60_000) => new Promise<void>((resolve, reject) => {
+  const end = Date.now() + maxMs;
+  const check = () => (room.snapshot().statuses.every((s) => s.state === "idle" || s.state === "error" || s.state === "over_budget") ? resolve()
+    : Date.now() > end ? reject(new Error(`the room is not idle after ${maxMs} ms: ${JSON.stringify(room.snapshot().statuses)}`)) : setTimeout(check, 10));
   setTimeout(check, 25);
 });
