@@ -2,7 +2,7 @@
 
 Mỗi phiên bản có một mục ở đây **và** README được cập nhật cho khớp (bản cài `.vsix`, bảng tính năng, danh sách tài liệu, settings). `test/readme.test.ts` kiểm tra điều này.
 
-## Chưa phát hành
+## 0.16.0
 - **`/goal`: giao mục tiêu cho cả đội** (`docs/GOALS.md`). Lead làm hoặc chia task; phòng tự gọi lead làm tiếp cho tới khi kiểm tra cuối đạt (hoặc bạn xác nhận), và dừng hỏi bạn khi chạm trần chi phí/lượt (mặc định $5, 60 lượt), bế tắc hoặc lead báo vướng. Chỉ bạn đặt, sửa, tiếp tục hoặc dừng được, trong chat hoặc Telegram. Không dùng thì không có gì thay đổi, và worker không phải nạp thêm tool nào.
 
 ## 0.15.0
