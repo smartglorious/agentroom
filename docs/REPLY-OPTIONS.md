@@ -2,7 +2,7 @@
 
 ## Trả lời một tin của worker (↩)
 
-Mỗi tin của worker có nút **↩**. Bấm vào, thanh "Trả lời <worker>: …" hiện trên ô nhập; gõ rồi Enter. Tin của bạn:
+Mỗi tin của worker có nút **↩**, hiện khi đưa chuột vào tin. Bấm vào, thanh "Trả lời <worker>: …" hiện trên ô nhập; gõ rồi Enter (Esc để bỏ). Tin của bạn:
 
 - **đi thẳng tới tác giả của tin đó**, không cần `@mention`;
 - **vào đúng phiên (task) mà tin đó thuộc về**, nên worker trả lời trong đúng ngữ cảnh của việc đang làm;

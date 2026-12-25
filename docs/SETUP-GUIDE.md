@@ -15,7 +15,7 @@
 5. **Sự thật lấy từ repo.** Lệnh build/test, cấu trúc thư mục, stack đều phải lấy từ file thật (package.json, Makefile, CI, …). Không đoán. Không tìm thấy thì ghi `TODO: xác nhận với người dùng`.
 6. Ghi lại mọi thứ đã làm để báo cáo ở Bước 9.
 
-## Kiến thức nền về AgentRoom (cập nhật cho 0.14.16; để cấu hình đúng)
+## Kiến thức nền về AgentRoom (cập nhật cho 0.17.0; để cấu hình đúng)
 
 - AgentRoom là VS Code extension. Nó đọc **`.agentroom/workers.yaml`** ở thư mục gốc workspace.
 - **Account** là một login Claude Code hoặc Codex dùng chung. **Worker** là một persona (vai trò, kỹ năng, hướng dẫn) chạy trên một account. Nhiều worker có thể dùng chung một account.
@@ -34,7 +34,7 @@
   Mọi thao tác ngoài danh sách sẽ hiện thẻ **Cho phép / Từ chối** để người dùng duyệt.
 - **Codex** không có bước duyệt. An toàn của Codex dựa vào `sandbox`: `read-only`, `workspace-write` (mặc định), hoặc `danger-full-access`.
 - Trạng thái chạy được lưu trong `.agentroom/state/`, worktree trong `.agentroom/worktrees/`. Cả hai **không** được commit.
-- Agent phối hợp qua các tool MCP `agentroom`: `post_message`, `read_channel`, `list_tasks`, `create_task`, `claim_task`, `complete_task`, và các tool trí nhớ/skill: `remember`, `forget`, `recall`, `journal`, `propose_skill`.
+- Agent phối hợp qua các tool MCP `agentroom`: `post_message`, `ask_user`, `read_channel`, `list_tasks`, `create_task`, `claim_task`, `complete_task`, và các tool trí nhớ/skill: `remember`, `forget`, `recall`, `journal`, `propose_skill`.
 - **Trí nhớ bền vững** (mỗi worker, dạng file, nằm ở thư mục gốc workspace nên mọi session đều đọc chung):
   - `.agentroom/agents/<id>/SOUL.md`: tính cách và cách làm việc. **Người dùng viết**, agent không tự sửa.
   - `.agentroom/agents/<id>/MEMORY.md`: những điều đã chắt lọc, agent ghi qua tool `remember` (mỗi mục có id `[Mn]`, kind `fact`/`lesson`/`decision`). Mục `decision` được bảo vệ, chỉ xoá khi người dùng yêu cầu.
@@ -43,7 +43,7 @@
   - Mỗi lượt, persona của worker chứa SOUL + trí nhớ + nhật ký gần đây (tối đa `agentroom.memoryBudgetChars`, mặc định 12000 ký tự). Nội dung giống khóa/mật khẩu bị từ chối khi ghi.
 - **Skills thật** (`useSkills`): quy trình dạng `SKILL.md` (frontmatter `name`, `description`). Tìm theo thứ tự `.agentroom/skills/<tên>/`, `.claude/skills/<tên>/`, `~/.claude/skills/<tên>/`. Claude chỉ thấy đúng skill được bật; Codex được nhắc trong prompt (mức kiểm soát lỏng hơn). Agent có thể `propose_skill`: bản nháp nằm ở `.agentroom/skills/_drafts/`, **chỉ có hiệu lực sau khi người dùng bấm Duyệt**.
 - **Chi phí và ngân sách**: mỗi lượt ghi vào `.agentroom/state/usage.jsonl`. Claude trả chi phí thật; Codex chỉ có token nên chi phí là **ước tính** theo setting `agentroom.pricing` (model không có trong bảng thì không có chi phí). `accounts.<id>.budgetUsdPerDay` tạm dừng account khi chạm 100% trong ngày (cảnh báo ở `warnAtPercent`).
-- **Context Inspector**: nút 🔍 trên tin nhắn của agent mở đúng những gì đã gửi cho model ở lượt đó (lưu `.agentroom/state/turns/`, giữ `agentroom.inspector.keepTurns` lượt gần nhất, mặc định 300).
+- **Context Inspector**: nút 🔍 (hiện khi đưa chuột vào tin của agent) mở đúng những gì đã gửi cho model ở lượt đó (lưu `.agentroom/state/turns/`, giữ `agentroom.inspector.keepTurns` lượt gần nhất, mặc định 300).
 - **Lịch chạy (`schedules`)**: cron 5 trường, chỉ chạy khi VS Code đang mở. Lịch bị lỡ khi VS Code đóng được chạy bù **một** lần nếu trễ không quá `catchUpHours` (mặc định 6). `builtin: consolidate-memory` bảo worker tự gom trí nhớ.
 - **Webhook (`webhooks`)**: máy chủ chỉ nghe `127.0.0.1:<agentroom.hookPort>` (mặc định 47321), đường dẫn `/hook/<id>`. **Bắt buộc ký HMAC SHA-256** (header `X-Hub-Signature-256`, tương thích GitHub) với secret lấy từ biến môi trường `secretEnv`. Muốn nhận từ Internet thì người dùng tự mở tunnel.
 - **Nhiều máy (`hosts`)**: worker có thể chạy trên máy khác qua SSH. Khai báo máy ở `hosts:`, rồi gán `host:` cho **account** (account = một đăng nhập Claude/Codex trên **một** máy). Worker dùng account đó sẽ chạy ở máy đó, trong clone `workdir` (hoặc `hosts.<tên>.repo`), tạo worktree/nhánh `agentroom/<id>` ngay trên máy đó. AgentRoom tự cài một "runner" (1 file ~2 MB) vào `~/.agentroom/runner/` của máy đó qua SSH; máy đó cần Node ≥ 20 và `claude`/`codex` đã đăng nhập. Không cần mở VS Code ở máy đó, không cần port forwarding. Chi tiết: `docs/MULTI-MACHINE.md`.
@@ -54,6 +54,8 @@
 - **Hạn mức gói và dự phòng**: tab *Chi phí* hiện % còn lại của gói Claude/Codex theo từng cửa sổ; **chỉ** cửa sổ `five_hour` và `seven_day` tạm dừng account (cửa sổ khác chỉ báo ℹ️). Worker có `fallback: [account…]` tự chạy tiếp trên account dự phòng (cùng provider và host) khi account chính bị giới hạn và tự quay về khi dùng được (chưa kiểm chứng với giới hạn thật). Xem `docs/PLAN-USAGE.md`.
 - **Cái gì làm tốn hạn mức** (đo trên một dự án thật 23 giờ, xem `docs/PLAN-v0.8-tokens.md`): hạn mức gói chủ yếu bị đốt bởi **ghi cache** (`cacheWrite`), không phải đọc cache hay output. Phần lớn ghi cache nằm ở việc **nối lại một session to sau khi cache hết hạn** (gói thuê bao: khoảng 1 giờ nghỉ). Vì vậy AgentRoom: xoay session khi context quá `contextLimit`; mở session mới khi một session to nghỉ quá `limits.idleFreshMinutes`; chỉ nạp tool cần thiết (`tools:`); tắt connector claude.ai của worker; chỉ đánh thức người **phải** làm (dòng `cc:` không đánh thức, dòng bảng markdown và dòng mở đầu "Nếu…"/"If…" cũng không); không đánh thức hai lần người đã được `post_message` gọi; giới hạn chuỗi (`chainTurns`), số người bị gọi (`maxFanout`) và số lần gọi model mỗi lượt (`maxModelTurns`). Xem `docs/FEWER-TURNS.md`.
 - **Model theo độ khó của task** (0.14.16): task có `level` (`low`/`mid`/`high`, đặt ở `create_task`), worker khai `levels:` (model và `effort`). Chọn ở ranh giới task vì mỗi model có cache riêng. Xem `docs/MODEL-ROUTING.md`.
+- **Nghiệm thu task (`checks`)**: task có thể mang kiểm tra có tên (ví dụ `test`); phòng chạy lệnh và chỉ cho xong khi đạt, trượt hai lần thì lên mức model kế tiếp. Lệnh do **người dùng** khai báo trên máy họ (setting `agentroom.checks` hoặc `agentroom-daemon checks add`), **không** đặt được trong `workers.yaml`. **Agent không tự khai báo**; chỉ đề xuất ở Bước 9. Xem `docs/CHECKS.md`.
+- **Mục tiêu (`/goal`)**: người dùng giao một việc lớn, phòng gọi worker điều phối đầu tiên (`coordinator: true`) làm tiếp tới khi kiểm tra cuối đạt hoặc người dùng xác nhận, có trần chi phí và lượt. Chỉ người dùng đặt được; không có gì để cấu hình trong YAML ngoài việc phải có coordinator. Xem `docs/GOALS.md`.
 - **Chạy không cần VS Code (daemon/VPS)**: `agentroom-daemon` chạy cùng một phòng (Telegram, lịch, webhook). Xem `docs/DAEMON.md` và `docs/DAEMON-VPS.md` (cài từ đầu trên VPS).
 - **Codex trên Windows**: lỗi `CreateProcess … setup refresh had errors` là sandbox dựng lỗi; thử `windowsSandbox: unelevated` ở account, hoặc `sandbox: danger-full-access` cho worker như phương án cuối. Công cụ của phòng được duyệt sẵn cho Codex (không hỏi). Claude trên Windows: nếu `claude` không có trong PATH, AgentRoom tự tìm `claude.exe` mới nhất trong extension Claude Code của VS Code/Cursor/Windsurf.
 
@@ -249,7 +251,7 @@ Sửa file ngoài vùng của mình: hãy nhờ người phụ trách qua @menti
 
 ## Bước 5: Viết `.agentroom/workers.yaml`
 
-### 5.1 Schema chính xác (0.14.16)
+### 5.1 Schema chính xác (0.17.0)
 
 **`hosts.<tên>`** (tùy chọn; tên như id worker, không phải `local`)
 
@@ -613,6 +615,7 @@ Gửi người dùng báo cáo gồm:
    - Đọc và sửa các `SOUL.md` nháp.
    - Nếu có máy từ xa, với **mỗi máy** (agent không tự làm được các việc này): (1) `ssh <ssh>` vào được bằng khoá và đã xác nhận host key (chạy một lần trong terminal); (2) Node ≥ 20; (3) Claude Code/Codex đã cài và đăng nhập; (4) đã clone repo về đúng `repo`/`workdir` và `git pull` mới; (5) clone đó push được tới `origin`. Sau đó chạy lệnh **"AgentRoom: Kiểm tra kết nối các máy"** (hoặc tab *Máy* → *Kiểm tra tất cả*) và cho phép hộp thoại xác nhận host.
    - Muốn chạy không cần VS Code (lịch đêm, Telegram, webhook): cài daemon theo `docs/DAEMON-VPS.md` (VPS) hoặc `docs/DAEMON.md`. Chỉ **một** bên điều phối mỗi thư mục `.agentroom/`: daemon **hoặc** VS Code.
+   - (Tuỳ chọn) Muốn task chỉ xong khi test đạt: tự khai báo `agentroom.checks` trong cài đặt **người dùng** của VS Code. Đưa cho người dùng đoạn JSON điền sẵn đường dẫn project và lệnh test tìm được ở Bước 2, kèm cảnh báo: lệnh này chạy mã do worker viết mà không hiện thẻ duyệt.
    - Sau vài giờ dùng, nếu thấy hạn mức cạn nhanh: gửi `usage.jsonl` và `chat.jsonl` kèm % hạn mức 5 giờ trước/sau để đo (xem 4.6).
    - Chỉ mở **một** cửa sổ VS Code cho repo này (cửa sổ thứ hai sẽ bị chặn).
    - (Tuỳ chọn) Muốn điều khiển từ điện thoại: tự tạo một bot Telegram **riêng** ở @BotFather rồi chạy lệnh **"AgentRoom: Telegram — thiết lập"** trong VS Code (xem `docs/TELEGRAM.md`). Đừng gửi token cho agent.
@@ -659,6 +662,8 @@ Gửi người dùng báo cáo gồm:
 | Codex: `Unable to create .git/worktrees/<tên>/index.lock: Permission denied` khi `git add` | Worker ở chế độ `auto` nên Codex chạy `workspace-write` bỏ qua `sandbox:` trong YAML | Đổi worker về `manual` (`/mode <id> manual`) để dùng đúng `sandbox:` của YAML |
 | Một worker bị đánh thức dù chỉ được nhắc trong bảng hoặc câu điều kiện | Không nên xảy ra từ 0.14.15 (dòng bảng và dòng mở đầu "Nếu…" không gọi ai); mention giữa câu vẫn gọi | Ghi lại câu mention đó vào dòng riêng `cc:` hoặc bỏ @ |
 | Tất cả worker Claude bị tạm dừng dù CLI vẫn chạy | Bản cũ (≤ 0.14.11) dừng account khi bất kỳ cửa sổ hạn mức nào chạm 100% | Nâng lên ≥ 0.14.12 (chỉ `five_hour`/`seven_day` mới dừng) |
+| "`/goal` tạm dừng" và không ai làm tiếp | Chạm trần, bế tắc, có người bấm dừng, hoặc phòng vừa khởi động lại | Đọc lý do ở thanh mục tiêu, rồi `/goal continue <nhắn thêm>`; xem `docs/GOALS.md` |
+| Task báo không chạy được kiểm tra | Tên chưa khai báo cho project này, hoặc chương trình không có trong PATH | Khai báo lại `agentroom.checks` với đúng đường dẫn project; xem `docs/CHECKS.md` |
 | Codex sửa file ngoài vùng | Codex không có thẻ duyệt | Nhắc vùng trong `instructions`; dùng `sandbox: read-only` cho vai trò chỉ đọc |
 
 ---

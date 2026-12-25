@@ -27,6 +27,10 @@ const esm = {
   banner: { js: 'import{createRequire as __cr}from"module";const require=__cr(import.meta.url);' },
 };
 
+// The headless room (Telegram, schedules, webhooks). SQLite stays outside: it finds its native part from its own package folder.
+// It is loaded only for `verify`/`durable`, so the file still runs on its own in `legacy` mode.
+const daemon = { ...esm, entryPoints: ["src/daemon/main.ts"], external: ["@appthreat/sqlite3"] };
+
 const configs = bench
   ? [{ ...cjs, entryPoints: ["test/bench/main.ts", "test/bench/ladder.ts"], outdir: "out-bench", sourcemap: false }]
   : tests
@@ -34,12 +38,12 @@ const configs = bench
       { ...cjs, entryPoints: readdirSync("test").filter((f) => f.endsWith(".test.ts") || f === "fake-runner-main.ts").map((f) => `test/${f}`), outdir: "out-test" },
       // the same runner as production, with a scripted adapter, as the file an ssh host would receive
       { ...esm, entryPoints: ["test/fake-runner-main.ts"], outfile: "out-test/fake-runner.mjs", external: ["vscode"] },
+      { ...daemon, outfile: "out-test/daemon.mjs" },
     ]
   : [
       { ...cjs, entryPoints: ["src/extension.ts"], outfile: "dist/extension.js" },
       { ...esm, entryPoints: ["src/remote/runner-main.ts"], outfile: "dist/runner.mjs" },
-      // headless room (Telegram, schedules, webhooks): `node dist/daemon.mjs run` — also self-contained
-      { ...esm, entryPoints: ["src/daemon/main.ts"], outfile: "dist/daemon.mjs", banner: { js: esm.banner.js } },
+      { ...daemon, outfile: "dist/daemon.mjs" },
     ];
 
 for (const c of configs) {

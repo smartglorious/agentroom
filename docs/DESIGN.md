@@ -2,6 +2,8 @@
 
 > Phần bổ sung v0.2–v0.4 (trí nhớ, skills, chi phí, Inspector, cron, webhook) nằm ở `docs/PLAN-v0.2.md`. Nhiều máy qua SSH (v0.5) ở `docs/MULTI-MACHINE.md`. Điều khiển từ điện thoại (v0.6) ở `docs/TELEGRAM.md`.
 
+> **Trạng thái tài liệu:** mục 1–4 là thiết kế gốc của v0.1, giữ lại để biết lý do; mục 5 là bản đồ module hiện tại (0.17). Tính năng về sau có tài liệu riêng, danh sách ở `README.md`.
+
 > VS Code extension cho phép nhiều **AI worker** (mỗi worker là một persona: vai trò + kỹ năng + hướng dẫn riêng) chạy trên **Claude Code** hoặc **Codex**, dùng chung account, cùng làm việc trong **một group chat**.
 
 ## 1. Mục tiêu & phạm vi
@@ -53,7 +55,7 @@
 | `src/core/worktree.ts` | Tạo git worktree cho từng worker |
 | `src/adapters/claude.ts` | `query()` với `resume`, preset `claude_code` + `append`, `allowedTools`, `canUseTool`, MCP HTTP, `CLAUDE_CONFIG_DIR` |
 | `src/adapters/codex.ts` | `startThread` / `resumeThread`, `runStreamed`, sandbox, MCP qua `config.mcp_servers`, `CODEX_HOME` |
-| `src/mcp/server.ts` | MCP server streamable HTTP (stateless) với 6 tool phối hợp; URL chứa token + worker id |
+| `src/mcp/server.ts` | MCP server streamable HTTP (stateless) với các tool phối hợp (v0.1 có 6, nay 12: xem `README.md`); URL chứa token + worker id |
 | `src/ui/chatView.ts` | `WebviewViewProvider`, CSP + nonce, cầu nối sự kiện Room ↔ webview |
 | `src/extension.ts` | Kích hoạt, nạp cấu hình, lệnh `init` / `reload` / `stopAll`, theo dõi file cấu hình |
 
@@ -107,7 +109,7 @@ be xong → complete_task(T1) → T2 (UI, dependsOn T1) mở → báo @fe
 | | 4.3 | Tóm tắt ngữ cảnh dài (summary message định kỳ) | `prompt.ts` | 1.5 | Room > N tin nhắn → tự tạo bản tóm tắt dùng làm ngữ cảnh | ⬜ |
 | | 4.4 | Template đội ngũ (SOP: PM → Dev → QA), lệnh chọn template | `config.ts` | 1 | `AgentRoom: Init` cho chọn template | ⬜ |
 | | 4.5 | Codex qua `codex app-server` để có duyệt quyền tương tác | `adapters/codexAppServer.ts` (mới) | 2 | Lệnh Codex cần duyệt hiện thẻ như Claude | ⬜ |
-| | 4.6 | Markdown rendering an toàn trong chat | `main.js` | 1 | Code block, list hiển thị đẹp, không XSS | ⬜ |
+| | 4.6 | Markdown rendering an toàn trong chat | `main.js` | 1 | Code block, list hiển thị đẹp, không XSS | ✅ (v0.17, xem `CHAT.md`) |
 | **P5 Phát hành** | 5.1 | Test E2E bằng `@vscode/test-electron` | `test/e2e/*` | 1.5 | CI mở VS Code, gửi tin, nhận trả lời từ adapter giả | ⬜ |
 | | 5.2 | Đóng gói theo nền tảng (SDK có binary native) | CI | 1 | `vsce package --target linux-x64/darwin-arm64/win32-x64` | ⬜ |
 | | 5.3 | Kiểm tra điều khoản dùng chung account | — | 0.5 | Xác nhận cách đăng nhập hợp lệ trước khi phát hành công khai | ⬜ |
@@ -124,3 +126,23 @@ be xong → complete_task(T1) → T2 (UI, dependsOn T1) mở → báo @fe
 | Codex `exec` không có hook duyệt | Lệnh nguy hiểm | `sandbox: workspace-write` hoặc `read-only`; P4.5 chuyển sang app-server |
 | API SDK thay đổi | Build hỏng | Ghim version chính xác trong `package.json`; adapter cô lập mỗi provider một file |
 | Điều khoản dùng chung subscription | Pháp lý | Một người dùng nhiều session trên account của chính mình; sản phẩm công khai thì dùng API key (`apiKeyEnv`) |
+
+## 5. Bản đồ module hiện tại (0.17)
+
+Ngoài các file ở mục 2.1:
+
+| Phần | Trách nhiệm | Tài liệu |
+|---|---|---|
+| `src/core/goal.ts` | Mục tiêu của cả phòng: gọi lead, trần, kiểm tra cuối, tạm dừng | `GOALS.md` |
+| `src/core/checks.ts` | Chạy kiểm tra nghiệm thu, chọn mức model kế tiếp | `CHECKS.md`, `MODEL-ROUTING.md` |
+| `src/core/autonomy.ts` | Chính sách Manual / Auto / Full | `AUTONOMY.md` |
+| `src/core/memory.ts`, `skills.ts`, `usage.ts`, `inspector.ts`, `cron.ts`, `webhooks.ts` | Trí nhớ, skills, chi phí, Inspector, lịch, webhook | `PLAN-v0.2.md` |
+| `src/core/plan.ts` | Hạn mức gói | `PLAN-USAGE.md` |
+| `src/core/lock.ts` | Một bên điều phối mỗi `.agentroom/` | `MULTI-MACHINE.md`, `DAEMON.md` |
+| `src/core/issues.ts`, `cleanup.ts`, `i18n.ts`, `plugins.ts` | Gom lỗi, dọn dẹp, hai ngôn ngữ, điểm mở rộng | `ISSUES.md`, `CLEANUP.md`, `I18N.md`, `EXTENSIONS.md` |
+| `src/remote/`, `src/adapters/remote.ts` | Runner và SSH | `MULTI-MACHINE.md` |
+| `src/channels/telegram/`, `src/daemon/` | Telegram, chương trình nền | `TELEGRAM.md`, `DAEMON.md` |
+| `src/storage/`, `src/context/`, `src/memory/`, `src/gateway/`, `src/security/`, `src/api/` | Lưu trữ SQLite và các phần đi kèm, API cục bộ | `STORAGE-MODES.md` |
+| `media/view.js` | Hàm thuần của giao diện: Markdown, nội dung thẻ duyệt, gợi ý `@` | `CHAT.md` |
+
+Trạng thái của phòng nằm ở `.agentroom/state/`: ngoài `chat.jsonl`, `tasks.json`, `sessions.json`, `cursors.json` còn có `goal.json`, `usage.jsonl`, `audit.jsonl`, `turns/` và `room.lock`.

@@ -1,6 +1,6 @@
 # Mức tự chủ của worker: Manual / Auto / Full (v0.9)
 
-Mỗi worker có một mức tự chủ, chọn ở ô chọn trên thẻ worker (🛡 Manual · 🤖 Auto · ⚡ Full) hoặc đặt mặc định bằng `autonomy:` trong `workers.yaml`.
+Mỗi worker có một mức tự chủ, chọn bằng cách bấm vào worker ở đầu khung chat rồi chọn 🛡 Manual · 🤖 Auto · ⚡ Full, hoặc đặt mặc định bằng `autonomy:` trong `workers.yaml`.
 
 | | Manual (mặc định) | Auto | Full |
 |---|---|---|---|

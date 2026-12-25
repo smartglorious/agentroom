@@ -2,6 +2,10 @@
 
 Mỗi phiên bản có một mục ở đây **và** README được cập nhật cho khớp (bản cài `.vsix`, bảng tính năng, danh sách tài liệu, settings). `test/readme.test.ts` kiểm tra điều này.
 
+## 0.17.1
+- **Sửa daemon không chạy được chế độ lưu trữ `verify`/`durable`.** Khi dựng, SQLite bị gộp vào `daemon.mjs` nên không tìm thấy phần native; daemon ghi một dòng vào log rồi chạy ở `legacy`. Giờ daemon dùng SQLite trong `node_modules` của gói. Extension trong VS Code không bị lỗi này. Chép riêng file `daemon.mjs` vẫn chạy được ở `legacy`. Test `daemon-storage` chạy đúng tiến trình daemon và đỏ khi bỏ sửa.
+- **Tài liệu:** thêm `docs/CHAT.md` (khung chat); cập nhật README, SETUP-GUIDE, DESIGN, DAEMON, DAEMON-VPS, STORAGE-MODES, ROADMAP và các chỗ nhắc tới giao diện cho khớp bản này.
+
 ## 0.17.0
 - **Giao diện chat gọn và dễ dùng hơn.** Trước đây với 5 worker và một yêu cầu duyệt, khung chat chỉ còn một phần nhỏ của thanh bên.
   - Mỗi worker là một nhãn nhỏ; bấm vào để xem chi tiết, đổi mức tự chủ, nhắn, mở hồ sơ hoặc dừng. Worker ở Full luôn có viền đỏ và chữ `⚡ Full`. Worker đang chạy hiện ngay trên ô nhập, kèm nút dừng.

@@ -16,7 +16,7 @@ Tạo bot thứ hai: chat với `@BotFather` → `/newbot` (miễn phí, một p
 4. Bot trả lời "✅ Đã ghép cặp". Gõ `/help` để xem lệnh.
 5. (Khuyến nghị) **"AgentRoom: Telegram — đặt PIN duyệt quyền"**: 4–8 chữ số, lưu dạng băm.
 
-Trạng thái và các nút (Ghép cặp, PIN, Tắt) nằm ở đầu tab **Máy** trong AgentRoom.
+Trạng thái và các nút (Ghép cặp, PIN, Tắt) nằm ở đầu tab **Máy** (menu **Thêm**) trong AgentRoom.
 
 ## 3. Dùng hằng ngày
 
