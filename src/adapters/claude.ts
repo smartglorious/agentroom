@@ -1,6 +1,6 @@
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { RateLimitError } from "../core/scheduler";
-import { TurnUsage } from "../core/types";
+import { TurnUsage, foreignModels } from "../core/types";
 import { AgentAdapter, ContextBreakdown, READ_ONLY_TOOLS, approvalAllowed, approvalReason, claudeToolSet, TurnRequest, TurnResult, accountEnv, summarizeInput } from "./types";
 
 type Sdk = typeof import("@anthropic-ai/claude-agent-sdk");
@@ -44,8 +44,8 @@ export function buildClaudeOptions(
     env: { BASH_MAX_OUTPUT_LENGTH: BASH_OUTPUT_CHARS, ...accountEnv(req.account, "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY") },
     abortController,
     ...(req.maxTurns ? { maxTurns: req.maxTurns } : {}),
-    // Not for another endpoint (a gateway may not know the parameter).
-    ...(req.effort && !req.account.baseUrl ? { effort: req.effort } : {}),
+    // Not for someone else's models (they may not know the parameter).
+    ...(req.effort && !foreignModels(req.account) ? { effort: req.effort } : {}),
     ...(req.claudeSkills ? { plugins: req.claudeSkills.plugins, skills: req.claudeSkills.skills } : {}),
     canUseTool: async (toolName, input) => {
       if (req.readOnly && !READ_ONLY_TOOLS.includes(toolName) && !isRoomTool(toolName)) {

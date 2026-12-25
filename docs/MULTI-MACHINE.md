@@ -142,3 +142,13 @@ Với Remote-SSH, extension khai báo `extensionKind: workspace` để chạy �
 | "Mất kết nối tới …" | Mạng/SSH đứt. Lượt sau tự kết nối lại; kiểm tra tab *Máy*. |
 | "Bạn chưa cho phép AgentRoom kết nối SSH" | Bạn đã từ chối hộp thoại; chạy lại *Kiểm tra kết nối các máy* và chọn cho phép. |
 | Thẻ "Phòng này đang chạy ở một cửa sổ khác" | Dùng cửa sổ đó, hoặc *Chiếm quyền điều phối*. |
+
+## 11. Runner tự gọi về hub (WebSocket)
+
+Dành cho chương trình tự dựng phòng bằng `createRoomHost` (`src/core/host.ts`) và cho worker chạy trên máy không nhận kết nối vào, ví dụ sandbox. Extension và daemon chưa có cài đặt bật cách này.
+
+- **Phía hub:** `RunnerHub` (`src/remote/ws-hub.ts`). `issue(tên)` cấp token cho một lần khởi động của máy đó; `transport(tên)` đưa vào `remote.spawnerFor`; `attach(server)` nhận kết nối ở `/runner`.
+- **Phía máy chạy:** cùng file `runner.mjs`, thêm hai biến: `AR_HUB_URL` (phải là `wss://`; `ws://` chỉ cho chính máy này, hoặc đặt `AR_HUB_ALLOW_PLAIN=1` trong mạng riêng) và `AR_RUNNER_TOKEN`. Không có `AR_HUB_URL` thì runner dùng stdin/stdout như với SSH.
+- **Mất mạng:** mỗi dòng có số thứ tự và được giữ tới khi bên kia xác nhận. Nối lại trong 60 giây thì gửi bù, không mất, không lặp, không đảo thứ tự. Quá 60 giây, hoặc quá 16 MB chưa xác nhận, thì lượt đang chạy thất bại như khi SSH đứt, và lượt sau chạy trên phiên mới.
+- **Token:** tiến trình runner đầu tiên dùng token thì giữ nó; tiến trình khác cầm cùng token bị từ chối (mã 4401) mà không làm phiền runner đang chạy. Cấp token mới thì token cũ hết hiệu lực ngay. Runner xoá hai biến này trước khi chạy worker, nên lệnh của worker không thừa hưởng. Worker chạy cùng tài khoản hệ điều hành vẫn có thể đọc môi trường ban đầu của runner qua `/proc`; việc khoá token theo tiến trình là để token đọc được cũng không dùng được khi runner còn sống.
+- **Đã kiểm chứng:** với runner thật (một tiến trình riêng), model giả, và mạng bị cắt giữa hai bên trên cùng một máy. **Chưa:** qua Internet, qua proxy, và với Claude thật.

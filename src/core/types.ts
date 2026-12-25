@@ -9,11 +9,13 @@ export interface Account {
   home?: string;
   /** Env var holding an API key (ANTHROPIC_API_KEY / OPENAI_API_KEY style). */
   apiKeyEnv?: string;
-  /** Claude: send requests to another Anthropic-compatible endpoint (for example DeepSeek's) instead of Anthropic. */
+  /** Send requests to another endpoint that speaks the provider's API (for example DeepSeek's for Claude) instead of the provider. */
   baseUrl?: string;
+  /** With baseUrl: the endpoint is a gateway to the provider itself, so its model names, reasoning effort and cache rules apply. */
+  nativeApi?: boolean;
   /** Codex on Windows: how its sandbox is set up for AgentRoom's turns, overriding `[windows] sandbox` of ~/.codex/config.toml for these runs only. */
   windowsSandbox?: "elevated" | "unelevated";
-  /** Claude, with baseUrl: name of the env var holding that endpoint's token. The token itself never goes in workers.yaml. */
+  /** With baseUrl: name of the env var holding that endpoint's token. The token itself never goes in workers.yaml. */
   authTokenEnv?: string;
   /** How many turns may run at once on this account. */
   maxConcurrent: number;
@@ -23,6 +25,9 @@ export interface Account {
   /** The machine this login lives on (a key of `hosts`); omitted = this machine. */
   host?: string;
 }
+
+/** The account talks to someone else's models: the provider's model names, effort levels and cache rules mean nothing there. */
+export const foreignModels = (a: { baseUrl?: string; nativeApi?: boolean }): boolean => !!a.baseUrl && !a.nativeApi;
 
 /** A persona: a role with skills, bound to a provider and a shared account. */
 /** How hard a task is. A worker maps each level to the model (and reasoning effort) its turns on that task use. */

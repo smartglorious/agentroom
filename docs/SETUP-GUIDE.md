@@ -272,7 +272,8 @@ Sửa file ngoài vùng của mình: hãy nhờ người phụ trách qua @menti
 | `provider` | ✔ | `claude` \| `codex` | | |
 | `home` | | chuỗi | login mặc định | `~` được mở rộng |
 | `apiKeyEnv` | | chuỗi | | tên biến môi trường chứa key |
-| `baseUrl` | | URL | Anthropic | Claude: gửi yêu cầu tới endpoint tương thích Anthropic khác (ví dụ DeepSeek `https://api.deepseek.com/anthropic`). Không đo gói đăng ký cho account này |
+| `baseUrl` | | URL | nhà cung cấp | Gửi yêu cầu tới endpoint khác nói cùng API: Claude cần endpoint tương thích Anthropic (ví dụ DeepSeek `https://api.deepseek.com/anthropic`), Codex cần endpoint tương thích OpenAI (chưa kiểm chứng với Codex thật). Phải có `authTokenEnv`. Không đo gói đăng ký cho account này |
+| `nativeApi` | | true/false | `false` | cùng với `baseUrl`, khi endpoint đó chỉ là **cổng trung chuyển tới chính nhà cung cấp** (Anthropic hoặc OpenAI): tên model, `effort` và cách làm mới session nghỉ lâu được giữ như khi gọi thẳng. Không bật cho model của hãng khác |
 | `windowsSandbox` | | `elevated`/`unelevated` | theo `~/.codex/config.toml` | Codex trên Windows: ghi đè `[windows] sandbox` chỉ cho các lượt của AgentRoom (không sửa file cấu hình của bạn). `unelevated` thường khắc phục lỗi `CreateProcess … setup refresh had errors` (theo báo cáo cộng đồng; chưa kiểm chứng trên máy bạn) |
 | `authTokenEnv` | | chuỗi | | cùng với `baseUrl`: **tên** biến môi trường chứa token của endpoint đó (không ghi token vào YAML) |
 | `maxConcurrent` | | số nguyên ≥ 1 | `1` | |
@@ -754,7 +755,8 @@ for (const [id, a] of Object.entries(accounts)) {
   if (a?.windowsSandbox !== undefined && !["elevated", "unelevated"].includes(a.windowsSandbox)) errors.push(`accounts.${id}.windowsSandbox phải là elevated hoặc unelevated`);
   if (a?.baseUrl !== undefined && !/^https?:\/\/\S+$/.test(String(a.baseUrl))) errors.push(`accounts.${id}.baseUrl phải là URL http(s)`);
   if (a?.authTokenEnv !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(a.authTokenEnv))) errors.push(`accounts.${id}.authTokenEnv phải là TÊN biến môi trường, không phải token`);
-  if ((a?.baseUrl || a?.authTokenEnv) && a?.provider !== "claude") warns.push(`accounts.${id}: baseUrl/authTokenEnv chỉ dùng cho provider claude`);
+  if (a?.baseUrl && !a?.authTokenEnv) errors.push(`accounts.${id}: có baseUrl thì cần authTokenEnv (tên biến chứa token của endpoint)`);
+  if (a?.nativeApi !== undefined && (typeof a.nativeApi !== "boolean" || !a.baseUrl)) errors.push(`accounts.${id}.nativeApi là true/false và chỉ dùng cùng baseUrl`);
   if (a?.provider === "claude" && (a?.maxConcurrent ?? 1) > 3) warns.push(`accounts.${id}: maxConcurrent > 3 dễ hết quota subscription`);
 }
 

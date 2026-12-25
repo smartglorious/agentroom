@@ -81,7 +81,8 @@ for (const [id, a] of Object.entries(accounts)) {
   if (a?.windowsSandbox !== undefined && !["elevated", "unelevated"].includes(a.windowsSandbox)) errors.push(`accounts.${id}.windowsSandbox phải là elevated hoặc unelevated`);
   if (a?.baseUrl !== undefined && !/^https?:\/\/\S+$/.test(String(a.baseUrl))) errors.push(`accounts.${id}.baseUrl phải là URL http(s)`);
   if (a?.authTokenEnv !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(a.authTokenEnv))) errors.push(`accounts.${id}.authTokenEnv phải là TÊN biến môi trường, không phải token`);
-  if ((a?.baseUrl || a?.authTokenEnv) && a?.provider !== "claude") warns.push(`accounts.${id}: baseUrl/authTokenEnv chỉ dùng cho provider claude`);
+  if (a?.baseUrl && !a?.authTokenEnv) errors.push(`accounts.${id}: có baseUrl thì cần authTokenEnv (tên biến chứa token của endpoint)`);
+  if (a?.nativeApi !== undefined && (typeof a.nativeApi !== "boolean" || !a.baseUrl)) errors.push(`accounts.${id}.nativeApi là true/false và chỉ dùng cùng baseUrl`);
   if (a?.provider === "claude" && (a?.maxConcurrent ?? 1) > 3) warns.push(`accounts.${id}: maxConcurrent > 3 dễ hết quota subscription`);
 }
 

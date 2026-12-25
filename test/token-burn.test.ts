@@ -7,7 +7,7 @@ import { Room } from "../src/core/room";
 import { parseMentions, route, withoutNonRequests } from "../src/core/router";
 import { Fake, idle, makeRoom } from "./helpers";
 
-const CFG = (limits = "", extra = "") => `${limits}accounts: { c: { provider: claude, maxConcurrent: 3 }, g: { provider: claude, baseUrl: "https://x.example/anthropic", authTokenEnv: TOK, maxConcurrent: 1 } }
+const CFG = (limits = "", extra = "", gateway = "") => `${limits}accounts: { c: { provider: claude, maxConcurrent: 3 }, g: { provider: claude, baseUrl: "https://x.example/anthropic", authTokenEnv: TOK, maxConcurrent: 1${gateway} } }
 workers:
   - { id: lead, name: Lan, role: Lead, account: c, coordinator: true }
   - { id: be, name: Minh, role: Backend, account: c${extra} }
@@ -16,10 +16,10 @@ workers:
 const usage = (ctx: number, cost = 0.1) => ({ input: 10, output: 100, cacheRead: Math.round(ctx * 0.9), cacheWrite: Math.round(ctx * 0.1) - 10, costUsd: cost, estimated: false, numTurns: 1 });
 const MIN = 60_000;
 
-async function sessionAfterIdle(o: { ctx: number; idleMin: number; limits?: string; worker?: string }) {
+async function sessionAfterIdle(o: { ctx: number; idleMin: number; limits?: string; worker?: string; gateway?: string }) {
   let clock = 1_000_000;
   const fake = new Fake((req) => ({ sessionId: `s-${req.worker.id}`, text: "ok", usage: usage(o.ctx) }));
-  const r = makeRoom(fake, { config: parseConfig(CFG(o.limits ?? "")), now: () => clock });
+  const r = makeRoom(fake, { config: parseConfig(CFG(o.limits ?? "", "", o.gateway)), now: () => clock });
   const w = o.worker ?? "be";
   r.room.post("user", `@${w} làm`);
   await idle(r.room);
@@ -48,6 +48,7 @@ test("idle: nothing changes while the cache is still alive, for a small session,
 
 test("idle: an account on another endpoint (not the plan) is left alone, and the coordinator is covered too", async () => {
   assert.equal((await sessionAfterIdle({ ctx: 120_000, idleMin: 600, worker: "gw" })).sessionOfSecond, "s-gw");
+  assert.equal((await sessionAfterIdle({ ctx: 120_000, idleMin: 600, worker: "gw", gateway: ", nativeApi: true" })).sessionOfSecond, undefined, "a gateway to Anthropic has its cache rules");
   assert.equal((await sessionAfterIdle({ ctx: 120_000, idleMin: 600, worker: "lead" })).sessionOfSecond, undefined);
 });
 

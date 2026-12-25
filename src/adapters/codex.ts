@@ -1,9 +1,9 @@
 import { tr } from "../core/i18n";
 import { explainSpawnError } from "../core/cli";
-import type { ThreadEvent, ThreadOptions } from "@openai/codex-sdk";
+import type { CodexOptions, ThreadEvent, ThreadOptions } from "@openai/codex-sdk";
 import { codexSandbox } from "../core/autonomy";
-import { TurnUsage } from "../core/types";
-import { AgentAdapter, TurnRequest, TurnResult, accountEnv, summarizeInput } from "./types";
+import { Account, TurnUsage } from "../core/types";
+import { AgentAdapter, TurnRequest, TurnResult, accountEnv, endpointToken, summarizeInput } from "./types";
 
 type Sdk = typeof import("@openai/codex-sdk");
 let sdk: Promise<Sdk> | undefined;
@@ -54,6 +54,16 @@ export function codexConfig(mcpUrl: string, windowsSandbox?: "elevated" | "unele
   };
 }
 
+/** Options of the Codex client for one account. */
+export function codexOptions(account: Account, mcpUrl: string, executable?: string): CodexOptions {
+  return {
+    codexPathOverride: executable,
+    env: accountEnv(account, "CODEX_HOME", "OPENAI_API_KEY"),
+    config: codexConfig(mcpUrl, account.windowsSandbox),
+    ...(account.baseUrl ? { baseUrl: account.baseUrl, apiKey: endpointToken(account) } : {}),
+  };
+}
+
 /**
  * Runs one worker turn as a Codex thread via the Codex SDK (wraps `codex exec`).
  * `codex exec` has no interactive approval hook, so safety comes from the sandbox
@@ -72,11 +82,7 @@ export class CodexAdapter implements AgentAdapter {
 
   private async run(req: TurnRequest): Promise<TurnResult> {
     const { Codex } = await load();
-    const codex = new Codex({
-      codexPathOverride: this.executable(),
-      env: accountEnv(req.account, "CODEX_HOME", "OPENAI_API_KEY"),
-      config: codexConfig(req.mcpUrl, req.account.windowsSandbox),
-    });
+    const codex = new Codex(codexOptions(req.account, req.mcpUrl, this.executable()));
     const threadOpts: ThreadOptions = {
       workingDirectory: req.cwd,
       model: req.worker.model,

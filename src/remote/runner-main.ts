@@ -1,10 +1,13 @@
 // Entry point of the file that is copied to a remote host and started over ssh:  node runner.mjs
+// A sandbox starts the same file with AR_HUB_URL and AR_RUNNER_TOKEN, and it calls the hub itself (see entry.ts).
 // stdout is the protocol channel, so anything that would print there goes to stderr instead.
+import type { Readable, Writable } from "node:stream";
 import { arch, hostname, homedir, platform } from "node:os";
 import { ClaudeAdapter } from "../adapters/claude";
 import { CodexAdapter } from "../adapters/codex";
 import { findExecutable } from "../core/cli";
 import { ensureWorktree } from "../core/worktree";
+import { startRunner } from "./entry";
 import { Runner } from "./runner";
 import { PROTOCOL_VERSION } from "./protocol";
 
@@ -17,7 +20,7 @@ const cli = (name: "claude" | "codex", override?: string) => () => {
   return found;
 };
 
-const runner = new Runner(process.stdin, process.stdout, {
+const makeRunner = (input: Readable, output: Writable) => new Runner(input, output, {
   home: homedir(),
   ensureWorktree,
   info: {
@@ -29,4 +32,4 @@ const runner = new Runner(process.stdin, process.stdout, {
 });
 
 void PROTOCOL_VERSION;
-runner.run().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });
+startRunner(makeRunner).then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });

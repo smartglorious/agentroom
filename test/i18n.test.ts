@@ -31,7 +31,7 @@ test("i18n: no stale English entries (every key is still used by some tr() call)
   for (const key of Object.keys(EN)) assert.ok(used.has(key), `unused English entry: ${key}`);
 });
 
-const UI_FILES = ["src/extension.ts", "src/ui/chatView.ts", "src/core/room.ts", "src/core/plan.ts", "src/channels/telegram/service.ts", "src/channels/telegram/format.ts", "src/channels/telegram/bot.ts", "src/daemon/daemon.ts", "src/daemon/main.ts", "src/daemon/store.ts", "src/remote/host.ts", "src/core/cleanup.ts", "src/core/issues.ts", "media/main.js"];
+const UI_FILES = ["src/extension.ts", "src/ui/chatView.ts", "src/ui/viewModel.ts", "src/ui/page.ts", "src/core/host.ts", "src/remote/ws-hub.ts", "src/core/room.ts", "src/core/plan.ts", "src/channels/telegram/service.ts", "src/channels/telegram/format.ts", "src/channels/telegram/bot.ts", "src/daemon/daemon.ts", "src/daemon/main.ts", "src/daemon/store.ts", "src/remote/host.ts", "src/core/cleanup.ts", "src/core/issues.ts", "media/main.js"];
 // Vietnamese that is on purpose: patterns that match Vietnamese log text, and the prompt the worker itself receives.
 const ALLOWED = ["TELEGRAM_FAULT =", "[gom trí nhớ]", "chạm ngân sách|", "lỗi|không (gửi"];
 

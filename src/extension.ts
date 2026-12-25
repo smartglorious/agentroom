@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { ClaudeAdapter } from "./adapters/claude";
 import { CodexAdapter, PriceTable } from "./adapters/codex";
 import { makePlanProbe } from "./adapters/plan";
-import { RemoteAdapter } from "./adapters/remote";
 import { BotApi } from "./channels/telegram/api";
 import { TelegramBot } from "./channels/telegram/bot";
 import { PIN_FORMAT, hashPin } from "./channels/telegram/pin";
@@ -13,45 +12,26 @@ import { PairedUser, TelegramService, TelegramSettings } from "./channels/telegr
 import { findExecutable } from "./core/cli";
 import { resolveLang, setLang, tr, trVi } from "./core/i18n";
 import { plugins as bundledPlugins } from "agentroom:plugins";
-import { IssueStore } from "./core/issues";
-import { PluginManager } from "./core/plugins";
 import { VERSION } from "./core/version";
 
 const TELEGRAM_FAULT = /lỗi|không (gửi|khởi động)|failed|error/i;
 import { gatherCleanup, humanBytes, listBatches, restoreCleanup, scanCleanup } from "./core/cleanup";
 import { parseConfig, SAMPLE_CONFIG } from "./core/config";
-import { CronEngine } from "./core/cron";
-import { TurnInspector, renderContextReport, renderTurn } from "./core/inspector";
+import { renderContextReport, renderTurn } from "./core/inspector";
 import { RoomLock } from "./core/lock";
-import { MemoryStore } from "./core/memory";
-import { Room } from "./core/room";
 import { liveChecks } from "./core/checks";
-import { Scheduler } from "./core/scheduler";
-import { SKILL_NAME, SKILL_TEMPLATE, SkillDrafts, SkillRegistry, checkWorkerSkills, skillSources } from "./core/skills";
-import { RoomStore } from "./core/store";
-import { prepareStorage, type StorageMode } from "./storage/bootstrap";
-import { HybridMemoryRepository } from "./memory/repository";
-import type { SqliteConnection } from "./storage/sqlite";
-import { DurableTurnQueue } from "./storage/turn-queue";
-import { ContextBroker } from "./context/broker";
+import { type RoomHost, createRoomHost, storageReport } from "./core/host";
+import { SKILL_NAME, SKILL_TEMPLATE } from "./core/skills";
+import type { StorageMode } from "./storage/bootstrap";
 import { SYSTEM } from "./core/types";
-import { UsageStore } from "./core/usage";
-import type { RoomConfig } from "./core/types";
-import { WebhookHandler, WebhookServer } from "./core/webhooks";
-import { HostManager, fingerprint } from "./remote/host";
-import { ensureWorktree, localBase } from "./core/worktree";
-import { AgentRoomMcp } from "./mcp/server";
+import { fingerprint } from "./remote/host";
 import { ChatViewProvider, ViewContext } from "./ui/chatView";
 import { TelegramPanel } from "./ui/telegramPanel";
 import { buildSettingsPayload, checkValue, confirmValue, settingDefs } from "./ui/settings";
 import { createHash } from "node:crypto";
 import { Autonomy, isAutonomy } from "./core/autonomy";
-import { DeviceTokenStore, LocalApiServer } from "./api/local";
+import { DeviceTokenStore } from "./api/local";
 import { AgentRoomApiClient } from "./api/client";
-import { RoomGatewayRuntime } from "./gateway/runtime";
-import { PersistentApprovalStore } from "./security/approvals";
-import { AGENTROOM_TOOL_MANIFESTS, DurableToolGateway, ToolManifestRegistry } from "./gateway/tools";
-import { SqliteToolReceiptStore } from "./storage/tool-receipts";
 
 const fullWarning = () => [
   tr("Worker này sẽ KHÔNG còn hỏi bạn trước khi: sửa hoặc xóa bất kỳ file nào (kể cả ngoài dự án), chạy lệnh tùy ý, tải rồi chạy mã từ Internet, cài gói, git push --force, gửi dữ liệu ra ngoài."),
@@ -66,39 +46,20 @@ const fullWarning = () => [
 const TOKEN_KEY = "agentroom.telegram.token";
 const PIN_KEY = "agentroom.telegram.pin";
 
-interface Live {
+interface Live extends RoomHost {
   lock: RoomLock;
-  hosts?: HostManager;
   telegram?: TelegramService;
-  room: Room;
-  mcp: AgentRoomMcp;
-  cron: CronEngine;
-  hooks?: WebhookHandler;
-  hookServer?: WebhookServer;
-  inspector: TurnInspector;
+  /** The project's .agentroom folder. */
   root: string;
-  usage: UsageStore;
-  config: RoomConfig;
-  plugins: PluginManager;
-  storage?: SqliteConnection;
-  localApi?: LocalApiServer;
 }
 
 let live: Live | undefined;
 
 function dispose() {
   if (!live) return;
-  live.room.stopAll();
-  live.room.plan?.stop();
-  live.plugins.dispose();
-  live.cron.stop();
-  live.hookServer?.dispose();
   live.telegram?.stop();
-  live.hosts?.closeAll();
-  live.mcp.dispose();
-  live.localApi?.dispose();
+  live.dispose();
   live.lock.release();
-  void live.storage?.close();
   live = undefined;
 }
 
@@ -205,62 +166,24 @@ export async function activate(ctx: vscode.ExtensionContext) {
       view.attachLocked(lock.peek());
       vscode.window.showWarningMessage(tr("AgentRoom: một cửa sổ khác đã chiếm quyền điều phối thư mục này, nên cửa sổ này đã dừng."));
     });
-    let storageConnection: SqliteConnection | undefined;
-    let localApiConnection: LocalApiServer | undefined;
     try {
       const cfg = settings();
       const config = parseConfig(readFileSync(file, "utf8"));
-      const agentroomDir = join(ws, ".agentroom");
-      const stateDir = join(agentroomDir, "state");
-      const storage = await prepareStorage(ws, stateDir, cfg.get<StorageMode>("storage.mode", "legacy"));
-      storageConnection = storage.connection;
-      if (storage.error) {
-        out.appendLine(`[storage] ${storage.error}`);
-        void vscode.window.showWarningMessage(`AgentRoom storage verify failed; using legacy files: ${storage.error}`);
-      } else if (storage.verification) {
-        out.appendLine(storage.active === "durable"
-          ? `[storage] SQLite durable execution enabled (${storage.verification.ledgerRecords} legacy records verified).`
-          : `[storage] SQLite shadow verified (${storage.verification.ledgerRecords} records); legacy files remain authoritative.`);
-      }
-      const store = new RoomStore(stateDir);
-      const skills = new SkillRegistry(skillSources(ws, homedir()));
-      const server: { current?: AgentRoomMcp } = {};
-      const inspector = new TurnInspector(stateDir, cfg.get("inspector.keepTurns", 300));
-      const usage = new UsageStore(stateDir);
-      const issues = new IssueStore(join(stateDir, "issues.json"), { version: VERSION, platform: process.platform, node: process.version, scrub: [[ws, "<project>"], [homedir(), "~"]] });
-
-      const plugins = new PluginManager(bundledPlugins);
-
-      let hosts: HostManager | undefined;
-      if (config.hosts.length) {
-        const runnerPath = join(ctx.extensionPath, "dist", "runner.mjs");
-        if (!existsSync(runnerPath)) vscode.window.showWarningMessage(tr("AgentRoom: thiếu dist/runner.mjs nên không chạy được worker trên máy khác (chạy npm run build)."));
-        hosts = new HostManager(config.hosts, {
-          runner: existsSync(runnerPath) ? readFileSync(runnerPath) : undefined,
-          confirm: confirmHost(ws),
-          prices: () => cfg.get("pricing", {}),
-          log: (t) => out.appendLine(t),
-          onRunnerUpload: (h) => out.appendLine(tr("[{h}] đã cài runner mới", { h })),
-        });
-      }
-
-      const adapters = { claude: new ClaudeAdapter(cli("claude")), codex: new CodexAdapter(cli("codex"), () => cfg.get<PriceTable>("pricing", {})) };
-      const approvalStore = storage.connection ? new PersistentApprovalStore(storage.connection) : undefined;
-      const room = new Room({
-        config,
-        store,
-        remote: hosts ? new RemoteAdapter(hosts) : undefined,
-        adapters,
-        scheduler: new Scheduler(),
-        options: { maxAgentHops: cfg.get("maxAgentHops", 6), contextMessages: cfg.get("contextMessages", 30), memoryBudgetChars: cfg.get("memoryBudgetChars", 12000), agentDebounceMs: Math.max(0, cfg.get<number>("agentDebounceMs", 8000)) },
-        memory: new MemoryStore(agentroomDir),
-        skills,
-        skillDrafts: new SkillDrafts(join(agentroomDir, "skills")),
-        pluginDir: join(agentroomDir, ".plugin"),
-        usage,
-        inspector,
-        resolveCwd: (w) => ensureWorktree(localBase(ws, w), w, plugins.branchName(w.id)),
-        mcpUrl: (id) => server.current!.urlFor(id),
+      const runnerPath = join(ctx.extensionPath, "dist", "runner.mjs");
+      const hasRunner = existsSync(runnerPath);
+      if (config.hosts.length && !hasRunner) vscode.window.showWarningMessage(tr("AgentRoom: thiếu dist/runner.mjs nên không chạy được worker trên máy khác (chạy npm run build)."));
+      const prices = () => cfg.get<PriceTable>("pricing", {});
+      const requested = cfg.get<StorageMode>("storage.mode", "legacy");
+      // Schedules: notify when a notifying run's worker answers.
+      const notify = new Map<string, string>();
+      const apiToken = join(ctx.globalStorageUri.fsPath, "local-api.token");
+      const host = await createRoomHost({
+        root: ws, home: homedir(), config, prices,
+        settings: {
+          storageMode: requested, maxAgentHops: cfg.get("maxAgentHops", 6), contextMessages: cfg.get("contextMessages", 30), memoryBudgetChars: cfg.get("memoryBudgetChars", 12000),
+          agentDebounceMs: Math.max(0, cfg.get<number>("agentDebounceMs", 8000)), inspectorKeepTurns: cfg.get("inspector.keepTurns", 300), hookPort: cfg.get("hookPort", 47321),
+        },
+        adapters: { claude: new ClaudeAdapter(cli("claude")), codex: new CodexAdapter(cli("codex"), prices) },
         autonomyStore: {
           // Manual/Auto are remembered per project on this machine; Full lasts for this VS Code session only.
           get: (id) => (fullGrants.has(`${ws}|${id}`) ? "full" : (ctx.globalState.get<string>(autonomyKey(ws, id)) as Autonomy | undefined)),
@@ -270,49 +193,25 @@ export async function activate(ctx: vscode.ExtensionContext) {
             void ctx.globalState.update(autonomyKey(ws, id), m);
           },
         },
-        home: homedir(),
-        issues,
-        plugins,
-        turnQueue: storage.connection && storage.workspaceId ? new DurableTurnQueue(storage.connection, storage.workspaceId) : undefined,
-        contextBroker: storage.connection ? new ContextBroker(storage.connection) : undefined,
-        hybridMemory: storage.connection && storage.workspaceId ? { repository: new HybridMemoryRepository(storage.connection), workspaceId: storage.workspaceId } : undefined,
-        modelGateway: storage.connection && storage.workspaceId ? new RoomGatewayRuntime({ db: storage.connection, workspaceId: storage.workspaceId,
-          config, adapters, prices: () => cfg.get<PriceTable>("pricing", {}) }) : undefined,
-        approvalPersistence: approvalStore && storage.workspaceId ? {
-          request: (input) => approvalStore.request({ workspaceId: storage.workspaceId!, ...input, scope: "once" }),
-          decide: (id, action, allow, reason, at) => approvalStore.decide(id, action, allow, reason, at),
-          pending: (at) => approvalStore.pending(storage.workspaceId!, at),
-        } : undefined,
-        planProbe: makePlanProbe({ claude: () => findExecutable("claude", settings().get<string>("claudePath")), codex: cli("codex") }),
         // Machine-scoped: a workspace cannot declare commands, only the owner's own settings can.
         checks: liveChecks(() => settings().get("checks", {}), ws, (msg) => { void vscode.window.showWarningMessage(tr("Khai báo kiểm tra không hợp lệ: {msg}", { msg })); }),
+        planProbe: makePlanProbe({ claude: () => findExecutable("claude", settings().get<string>("claudePath")), codex: cli("codex") }),
         planPollMs: () => Math.max(0, cfg.get<number>("planUsage.pollMinutes", 10)) * 60_000,
+        remote: { runner: hasRunner ? readFileSync(runnerPath) : undefined, confirm: confirmHost(ws) },
+        plugins: bundledPlugins,
+        localApi: cfg.get<boolean>("localApi.enabled", true) ? { tokenFile: apiToken } : undefined,
+        onSchedule: (id, _worker, taskId, wanted) => { if (wanted) notify.set(taskId, id); },
+        log: (t) => out.appendLine(t),
       });
-      await room.initializeHybridMemory();
-      await room.initializePersistentApprovals();
-      room.plan?.start();
-      const toolGateway = storage.connection ? new DurableToolGateway(new ToolManifestRegistry(AGENTROOM_TOOL_MANIFESTS), new SqliteToolReceiptStore(storage.connection)) : undefined;
-      const mcp = (server.current = new AgentRoomMcp(room, toolGateway));
-      await mcp.start();
-      const recovered = await room.recoverDurableTurns();
-      if (recovered) out.appendLine(`[storage] Recovered ${recovered} durable inbox message(s).`);
-      let localApi: LocalApiServer | undefined;
-      let apiClient: AgentRoomApiClient | undefined;
-      if (cfg.get<boolean>("localApi.enabled", true)) {
-        const deviceToken = new DeviceTokenStore(join(ctx.globalStorageUri.fsPath, "local-api.token"));
-        deviceToken.loadOrCreate();
-        localApi = new LocalApiServer({ room, token: () => deviceToken.loadOrCreate() });
-        await localApi.start();
-        localApiConnection = localApi;
-        apiClient = new AgentRoomApiClient(localApi.url(), () => deviceToken.loadOrCreate());
-        out.appendLine(`[api] ${localApi.url()}`);
-      }
-
-      const problems = [...checkWorkerSkills(config.workers, skills), ...skills.problems.map((p) => `${p.dir}: ${p.message}`)];
-      if (problems.length) vscode.window.showWarningMessage(tr("AgentRoom: {n} vấn đề với skills — {p}", { n: problems.length, p: problems[0] }));
-
-      // Schedules: notify when a notifying run's worker answers.
-      const notify = new Map<string, string>();
+      const { room, storage, localApi } = host;
+      live = { ...host, lock, root: join(ws, ".agentroom") };
+      const report = storageReport(storage);
+      if (report) out.appendLine(`[storage] ${report}`);
+      if (storage.error) void vscode.window.showWarningMessage(`AgentRoom storage verify failed; using legacy files: ${storage.error}`);
+      if (host.recovered) out.appendLine(`[storage] Recovered ${host.recovered} durable inbox message(s).`);
+      if (localApi) out.appendLine(`[api] ${localApi.url()}`);
+      if (host.problems.length) vscode.window.showWarningMessage(tr("AgentRoom: {n} vấn đề với skills — {p}", { n: host.problems.length, p: host.problems[0] }));
+      if (host.hookError) vscode.window.showWarningMessage(tr("AgentRoom: không mở được cổng webhook {port} ({p}). Đổi agentroom.hookPort.", { port: cfg.get("hookPort", 47321), p: host.hookError }));
       room.on("message", (m) => {
         const id = m.taskId && notify.get(m.taskId);
         if (id && m.from !== SYSTEM && m.from !== "user") {
@@ -320,50 +219,13 @@ export async function activate(ctx: vscode.ExtensionContext) {
           vscode.window.showInformationMessage(tr("AgentRoom · lịch \"{id}\": {p}", { id, p: m.text.slice(0, 160) }));
         }
       });
-      const cron = new CronEngine({
-        schedules: config.schedules,
-        workerIds: config.workers.map((w) => w.id),
-        now: Date.now,
-        load: () => store.loadSchedules(),
-        save: (s) => store.saveSchedules(s),
-        isBusy: (w, prefix) => room.isActive(`${w}:${prefix}`),
-        fire: (s, workerId, taskId) => {
-          if (s.notify) notify.set(taskId, s.id);
-          if (s.builtin === "consolidate-memory") room.consolidateMemory(workerId, taskId);
-          else room.post(SYSTEM, tr("@{workerId} [lịch {id}] {prompt}", { workerId, id: s.id, prompt: s.prompt }), { taskId, to: [workerId] });
-        },
-      });
-      cron.start();
 
-      // Webhooks (127.0.0.1 only).
-      let hooks: WebhookHandler | undefined;
-      let hookServer: WebhookServer | undefined;
-      if (config.webhooks.length) {
-        hooks = new WebhookHandler(config.webhooks, {
-          env: (n) => process.env[n],
-          now: Date.now,
-          trigger: (def, text, taskId) => room.post(SYSTEM, `@${def.worker} ${text}`, { taskId, to: [def.worker], readOnly: def.readOnly || undefined }),
-        });
-        hookServer = new WebhookServer(hooks, cfg.get("hookPort", 47321));
-        try {
-          await hookServer.start();
-        } catch (e) {
-          vscode.window.showWarningMessage(tr("AgentRoom: không mở được cổng webhook {port} ({p}). Đổi agentroom.hookPort.", { port: hookServer.port, p: e instanceof Error ? e.message : e }));
-          hookServer = undefined;
-        }
-      }
-
-      plugins.activate({ room, config, root: ws, log: (t) => out.appendLine(`[plugin] ${t}`) });
-      live = { lock, hosts, room, mcp, cron, hooks, hookServer, inspector, root: agentroomDir, usage, config, plugins, storage: storageConnection, localApi };
-      storageConnection = undefined;
-      localApiConnection = undefined;
+      const apiClient = localApi && new AgentRoomApiClient(localApi.url(), () => new DeviceTokenStore(apiToken).loadOrCreate());
       runtimeStorage = { requested: storage.requested, active: storage.active, ...(storage.error ? { error: storage.error } : {}) };
-      const vctx: ViewContext = { room, cron, hooks, hookPort: hookServer?.port, usage, config, hosts, telegram: panel, plugins, apiClient, storage: runtimeStorage };
+      const vctx: ViewContext = { room, cron: host.cron, hooks: host.hooks, hookPort: host.hookServer?.port, usage: host.usage, config, hosts: host.hosts, telegram: panel, plugins: host.plugins, apiClient, storage: runtimeStorage };
       view.attach(vctx);
       void startTelegram().catch((e) => { const m = trVi("không khởi động được: {p}", { p: e instanceof Error ? e.message : e }); out.appendLine(`[telegram] ${m}`); live?.room.noteIssue({ kind: "error", source: "telegram", title: m }); });
     } catch (e) {
-      void storageConnection?.close();
-      localApiConnection?.dispose();
       dispose();
       lock.release();
       vscode.window.showErrorMessage(tr("AgentRoom: workers.yaml lỗi — {p}", { p: e instanceof Error ? e.message : e }));
@@ -576,7 +438,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
   const watcher = vscode.workspace.createFileSystemWatcher("**/.agentroom/workers.yaml");
   watcher.onDidChange(load);
   watcher.onDidCreate(load);
-  ctx.subscriptions.push(watcher, { dispose });
+  ctx.subscriptions.push(watcher, { dispose }, view);
 
   await load();
 }

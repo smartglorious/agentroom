@@ -56,7 +56,10 @@
 | `src/adapters/claude.ts` | `query()` với `resume`, preset `claude_code` + `append`, `allowedTools`, `canUseTool`, MCP HTTP, `CLAUDE_CONFIG_DIR` |
 | `src/adapters/codex.ts` | `startThread` / `resumeThread`, `runStreamed`, sandbox, MCP qua `config.mcp_servers`, `CODEX_HOME` |
 | `src/mcp/server.ts` | MCP server streamable HTTP (stateless) với các tool phối hợp (v0.1 có 6, nay 12: xem `README.md`); URL chứa token + worker id |
-| `src/ui/chatView.ts` | `WebviewViewProvider`, CSP + nonce, cầu nối sự kiện Room ↔ webview |
+| `src/core/host.ts` | `createRoomHost`: dựng một phòng chạy được từ thư mục project (lưu trữ, MCP, lịch, webhook, máy khác, plugin); extension và daemon cùng dùng |
+| `src/ui/viewModel.ts` | Nối Room với một trang chat, không phụ thuộc VS Code; nhiều trang xem được một phòng |
+| `src/ui/page.ts` | HTML của trang chat, CSP + nonce |
+| `src/ui/chatView.ts` | `WebviewViewProvider`: đưa trang và ViewModel vào VS Code |
 | `src/extension.ts` | Kích hoạt, nạp cấu hình, lệnh `init` / `reload` / `stopAll`, theo dõi file cấu hình |
 
 ### 2.2 Luồng một tin nhắn

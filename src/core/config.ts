@@ -25,6 +25,7 @@ const AccountSchema = z.object({
   home: z.string().optional(),
   apiKeyEnv: z.string().optional(),
   baseUrl: z.string().url().optional(),
+  nativeApi: z.boolean().optional(),
   windowsSandbox: z.enum(["elevated", "unelevated"]).optional(),
   authTokenEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "authTokenEnv: tên biến môi trường, không phải bản thân token").optional(),
   maxConcurrent: z.number().int().min(1).default(1),
@@ -140,6 +141,7 @@ export function parseConfig(text: string): RoomConfig {
   const hostNames = new Set(hosts.map((h) => h.name));
   // `home` is a path on the account's own machine, so only expand ~ for local accounts.
   const accounts = Object.entries(raw.accounts).map(([id, a]) => ({ id, ...a, home: a.host ? a.home : expandHome(a.home) }));
+  for (const a of accounts) if (a.nativeApi && !a.baseUrl) throw new Error(`Account ${a.id}: nativeApi chỉ dùng cùng baseUrl`);
   for (const a of accounts) if (a.host && !hostNames.has(a.host)) throw new Error(`Account ${a.id}: không có host "${a.host}" trong hosts:`);
   unique("worker", raw.workers.map((w) => w.id));
   // Unset colours take the palette in order, skipping ones another worker chose explicitly.

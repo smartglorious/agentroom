@@ -39,6 +39,7 @@ const configs = bench
       // the same runner as production, with a scripted adapter, as the file an ssh host would receive
       { ...esm, entryPoints: ["test/fake-runner-main.ts"], outfile: "out-test/fake-runner.mjs", external: ["vscode"] },
       { ...daemon, outfile: "out-test/daemon.mjs" },
+      { ...cjs, entryPoints: ["src/extension.ts"], outfile: "out-test/extension-under-test.js" },
     ]
   : [
       { ...cjs, entryPoints: ["src/extension.ts"], outfile: "dist/extension.js" },

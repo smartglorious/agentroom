@@ -1,6 +1,8 @@
 // AgentRoom webview. Pure rendering: all state lives in the extension host.
 (function () {
-  const vscode = acquireVsCodeApi();
+  // VS Code provides the way to the room; any other program that shows this page sets its own before this script runs.
+  const bridge = window.__AR_BRIDGE;
+  const vscode = bridge || acquireVsCodeApi();
   const $ = (id) => document.getElementById(id);
   // The source strings are Vietnamese; the dictionary (window.__AR_EN, from src/core/i18n-en.ts) maps them to English.
   const EN = window.__AR_LANG === "en" ? window.__AR_EN || {} : null;
@@ -756,7 +758,8 @@
     renderMore();
   }
 
-  window.addEventListener("message", ({ data }) => {
+  const onHost = (handler) => (bridge ? bridge.onMessage((data) => handler({ data })) : window.addEventListener("message", handler));
+  onHost(({ data }) => {
     switch (data.type) {
       case "init": {
         $("chat").replaceChildren();
