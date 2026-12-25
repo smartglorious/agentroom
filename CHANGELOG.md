@@ -2,6 +2,13 @@
 
 Mỗi phiên bản có một mục ở đây **và** README được cập nhật cho khớp (bản cài `.vsix`, bảng tính năng, danh sách tài liệu, settings). `test/readme.test.ts` kiểm tra điều này.
 
+## Chưa phát hành
+Nền để chạy phòng ở nơi khác ngoài VS Code. Người dùng extension không thấy gì đổi.
+- **Runner tự gọi về hub qua WebSocket** (`docs/MULTI-MACHINE.md` mục 11), cho máy không mở được cổng SSH. Mất mạng dưới 60 giây không làm hỏng lượt đang chạy, kể cả lượt đang chờ duyệt. Chưa có cài đặt nào bật nó trong extension hay daemon; SSH vẫn như cũ.
+- **`nativeApi: true`** cho account có `baseUrl` là cổng trung chuyển tới chính nhà cung cấp: giữ tên model, `effort` và cách làm mới session nghỉ lâu. `baseUrl` không kèm `nativeApi` chạy như trước.
+- **Account Codex dùng được `baseUrl` + `authTokenEnv`** (trước đây bị bỏ qua). Thiếu token thì từ chối chạy; key OpenAI trong môi trường không bị gửi sang endpoint đó. Chưa kiểm chứng với Codex thật.
+- **Bên trong:** `src/core/host.ts` dựng phòng cho cả extension và daemon (trước là hai bản gần giống nhau); `src/ui/viewModel.ts` và `src/ui/page.ts` tách khung chat khỏi VS Code, nhiều trang xem được cùng một phòng. Trang chat đã thử trong Chromium với hai tab; extension thử với `vscode` giả lập, chưa thử trong VS Code thật.
+
 ## 0.17.1
 - **Sửa daemon không chạy được chế độ lưu trữ `verify`/`durable`.** Khi dựng, SQLite bị gộp vào `daemon.mjs` nên không tìm thấy phần native; daemon ghi một dòng vào log rồi chạy ở `legacy`. Giờ daemon dùng SQLite trong `node_modules` của gói. Extension trong VS Code không bị lỗi này. Chép riêng file `daemon.mjs` vẫn chạy được ở `legacy`. Test `daemon-storage` chạy đúng tiến trình daemon và đỏ khi bỏ sửa.
 - **Tài liệu:** thêm `docs/CHAT.md` (khung chat); cập nhật README, SETUP-GUIDE, DESIGN, DAEMON, DAEMON-VPS, STORAGE-MODES, ROADMAP và các chỗ nhắc tới giao diện cho khớp bản này.
