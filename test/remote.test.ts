@@ -2,7 +2,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn as nodeSpawn, spawnSync } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +17,7 @@ import { HostConnection, HostConnectionError, HostDeniedError, HostManager, Proc
 import { LineDecoder, PREFIX, encode, NEED_RUNNER } from "../src/remote/protocol";
 import { Runner } from "../src/remote/runner";
 import { AgentRoomMcp } from "../src/mcp/server";
-import { scripted } from "./remote-fakes";
+import { inProcess, scripted } from "./remote-fakes";
 import { Fake, idle, makeRoom } from "./helpers";
 
 const tmp = (p = "rt-") => mkdtempSync(join(tmpdir(), p));
@@ -33,31 +32,6 @@ function repo() {
 
 const cfg = parseConfig(SAMPLE_CONFIG);
 const spec = (o: Partial<HostDef> = {}): HostDef => ({ name: "box", ssh: "dev@box", connectTimeoutSec: 15, repo: "/srv/app", ...o });
-
-/** A runner living in this process, wired to the hub through two pipes instead of ssh. */
-function inProcess(home: string, adapter: AgentAdapter = scripted, extra: { noise?: boolean; deaf?: boolean } = {}) {
-  const runners: Runner[] = [];
-  const spawn = (): ProcessLike => {
-    const toRunner = new PassThrough(), fromRunner = new PassThrough(), err = new PassThrough();
-    const ev = new EventEmitter();
-    if (extra.noise) fromRunner.write("Welcome to the box\nmotd: patches pending\n");
-    const info = { node: "22.0.0", platform: "linux", arch: "x64", hostname: "box", home, claude: "/usr/bin/claude" };
-    if (extra.deaf) {
-      // says ready, then never answers anything (a half-dead ssh link)
-      fromRunner.write(encode({ t: "ready", v: 1, ...info }));
-    } else {
-      const r = new Runner(toRunner, fromRunner, { home, ensureWorktree, makeAdapter: () => adapter, info });
-      runners.push(r);
-      void r.run();
-    }
-    return {
-      stdin: toRunner, stdout: fromRunner, stderr: err,
-      kill: () => { toRunner.end(); fromRunner.end(); ev.emit("exit", 143); },
-      on: ((e: string, cb: (...a: any[]) => void) => ev.on(e, cb)) as ProcessLike["on"],
-    };
-  };
-  return { spawn, runners };
-}
 
 function request(over: Partial<TurnRequest> & { prompt: string }, remote: Partial<NonNullable<TurnRequest["remote"]>> = {}) {
   const worker = cfg.workers.find((w) => w.id === "be")!;

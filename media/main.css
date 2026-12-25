@@ -89,7 +89,7 @@ nav button:focus-visible { outline-offset: -2px; }
 .body > :first-child { margin-top: 0; }
 .body > :last-child { margin-bottom: 0; }
 .body code { padding: 0 3px; border-radius: 3px; font-family: var(--vscode-editor-font-family); font-size: .92em; background: var(--vscode-textCodeBlock-background); }
-.body a { color: var(--vscode-textLink-foreground); }
+.body a, .meta a { color: var(--vscode-textLink-foreground); }
 .body hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
 .body blockquote { margin: 0 0 6px; padding-left: 8px; border-left: 2px solid var(--line); color: var(--dim); white-space: pre-wrap; }
 .body .code { position: relative; margin: 0 0 8px; }

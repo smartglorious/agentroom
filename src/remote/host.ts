@@ -8,6 +8,7 @@ import type { CheckDef, CheckResult } from "../core/checks";
 import { RateLimitError } from "../core/scheduler";
 import { packSkills } from "../core/skills";
 import { Account, HostDef, SSH_TARGET, Worker } from "../core/types";
+import type { GitOp, GitResult } from "./git";
 import { LineDecoder, MIN_NODE_MAJOR, NEED_RUNNER, OLD_NODE, PriceEntry, ReadyInfo, RunnerToHub, TurnMessage, b64, encode, unb64 } from "./protocol";
 
 export class HostConnectionError extends Error {}
@@ -124,6 +125,7 @@ export class HostConnection extends EventEmitter<{ change: [] }> {
   private proc?: ProcessLike;
   private pending = new Map<string, Pending>();
   private checks = new Map<string, { resolve(r: CheckResult): void; reject(e: unknown): void }>();
+  private gits = new Map<string, { resolve: (r: GitResult) => void; reject: (e: Error) => void }>();
   private connecting?: Promise<void>;
   private stderrTail = "";
   private oldNode = false;
@@ -225,7 +227,7 @@ export class HostConnection extends EventEmitter<{ change: [] }> {
   private failAll(err: Error) {
     for (const p of [...this.pending.values()]) { p.cleanup(); p.reject(err); }
     this.pending.clear();
-    for (const c of [...this.checks.values()]) c.reject(err);
+    for (const c of [...this.checks.values(), ...this.gits.values()]) c.reject(err);
   }
 
   private send(msg: object) {
@@ -239,6 +241,7 @@ export class HostConnection extends EventEmitter<{ change: [] }> {
     if (m.t === "pong") { this.lastPong = Date.now(); return; }
     if (m.t === "log") { this.deps.log?.(`[${this.name}] ${m.text}`); return; }
     if (m.t === "check-result") { this.checks.get(m.id)?.resolve(m.result); return; }
+    if (m.t === "git-result") { this.gits.get(m.id)?.resolve(m.result); return; }
     const p = this.pending.get(m.id);
     if (!p) return;
     switch (m.t) {
@@ -303,6 +306,15 @@ export class HostConnection extends EventEmitter<{ change: [] }> {
       signal.addEventListener("abort", onAbort, { once: true });
       if (signal.aborted) onAbort();
     }).finally(() => { this.checks.delete(id); signal.removeEventListener("abort", onAbort); });
+  }
+
+  async git(target: CheckTarget, op: GitOp): Promise<GitResult> {
+    await this.connect();
+    const id = randomUUID();
+    return new Promise<GitResult>((resolve, reject) => {
+      this.gits.set(id, { resolve, reject });
+      this.send({ t: "git", id, worker: { id: target.worker.id, worktree: target.worker.worktree }, base: target.base, op });
+    }).finally(() => this.gits.delete(id));
   }
 
   close() {
@@ -402,6 +414,14 @@ export class HostManager extends EventEmitter<{ change: [] }> implements AgentAd
     if (!spec) throw new Error(tr("Không có host \"{name}\" trong hosts:", { name: target.host }));
     await this.allow(spec);
     return this.connection(target.host).runCheck(target, name, def, signal);
+  }
+
+  /** Looks at a worker's checkout on its host, or publishes it. Only for the owner's side: no worker has a tool for this. */
+  async git(target: CheckTarget, op: GitOp): Promise<GitResult> {
+    const spec = this.spec(target.host);
+    if (!spec) throw new Error(tr("Không có host \"{name}\" trong hosts:", { name: target.host }));
+    await this.allow(spec);
+    return this.connection(target.host).git(target, op);
   }
 
   /** Connects to one or all hosts (asking for permission first) and reports their state. */

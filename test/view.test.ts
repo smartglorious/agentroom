@@ -28,9 +28,15 @@ test("view: inline marks, links only to http(s), snake_case untouched", () => {
   assert.equal(V.inline("2 * 3 * 4").map((t: Any) => t.t).join(), "text");
 });
 
+test("view: plain text keeps every character and only marks addresses and mentions", () => {
+  const t = "@lan xem **này**: https://github.com/a/b/pull/1. (http://x.y/z) javascript:alert(1)";
+  assert.equal(V.marks(t).map((x: Any) => x.v).join(""), t);
+  assert.deepEqual(V.marks(t).filter((x: Any) => x.t !== "text"), [{ t: "mention", v: "@lan" }, { t: "link", v: "https://github.com/a/b/pull/1", href: "https://github.com/a/b/pull/1" }, { t: "link", v: "http://x.y/z", href: "http://x.y/z" }]);
+});
+
 test("view: hostile text is parsed in reasonable time", () => {
   const start = Date.now();
-  for (const c of ["`", "*", "**a", "[", "[a](", "@", "https://", "|-", "> ", "- ", " ", "- - ", "_ "]) { const t = c.repeat(20_000); V.parse(t); V.inline(t); }
+  for (const c of ["`", "*", "**a", "[", "[a](", "@", "https://", "|-", "> ", "- ", " ", "- - ", "_ "]) { const t = c.repeat(20_000); V.parse(t); V.inline(t); V.marks(t); }
   assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`);
 });
 

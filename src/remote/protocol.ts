@@ -1,5 +1,6 @@
 import type { CheckDef, CheckResult } from "../core/checks";
 import type { Provider, TurnUsage } from "../core/types";
+import type { GitOp, GitResult } from "./git";
 
 /**
  * Hub ⇄ runner protocol: one JSON object per line on the runner's stdin/stdout (i.e. through
@@ -84,9 +85,13 @@ export interface CheckMessage {
   def: CheckDef;
 }
 
+/** Looks at, or publishes, what is in the worker's folder on the host (see git.ts). */
+export type GitMessage = { t: "git"; id: string; worker: Pick<WireWorker, "id" | "worktree">; base: string; op: GitOp };
+
 export type HubToRunner =
   | TurnMessage
   | CheckMessage
+  | GitMessage
   | { t: "approval"; reqId: string; allow: boolean; reason?: string }
   | { t: "abort"; id: string }
   | { t: "mcp-res"; reqId: string; status: number; headers: Record<string, string>; b64: string }
@@ -112,6 +117,7 @@ export type RunnerToHub =
   | { t: "result"; id: string; sessionId?: string; text: string; usage?: TurnUsage; cwd?: string }
   | { t: "error"; id: string; message: string; rateLimit?: boolean; retryAfterMs?: number }
   | { t: "check-result"; id: string; result: CheckResult }
+  | { t: "git-result"; id: string; result: GitResult }
   | { t: "pong"; n: number }
   | { t: "log"; text: string };
 

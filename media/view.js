@@ -21,6 +21,10 @@
     return out;
   }
 
+  /** Text that is shown as it is, with only its web addresses and mentions marked. An address shows in full, so what is read is where it goes. */
+  const marks = (text) => text.split(/(https?:\/\/[^\s<>"'`)]*[^\s<>"'`).,;:!?]|@[\w-]+)/g).filter(Boolean)
+    .map((v) => (/^https?:\/\//.test(v) ? { t: "link", v, href: v } : /^@[\w-]+$/.test(v) ? { t: "mention", v } : { t: "text", v }));
+
   const FENCE = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)/;
   const ITEM = /^(\s*)(?:([-*+])|(\d{1,4})[.)])\s+(.*)$/;
   const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
@@ -115,5 +119,5 @@
     return workers.map((w) => ({ w, r: rank(w) })).filter((x) => x.r < 2).sort((a, b) => a.r - b.r).map((x) => x.w);
   }
 
-  globalThis.ARView = { inline, parse, approvalParts, mentionAt, matchWorkers };
+  globalThis.ARView = { inline, marks, parse, approvalParts, mentionAt, matchWorkers };
 })();
