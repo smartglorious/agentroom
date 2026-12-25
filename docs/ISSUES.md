@@ -17,7 +17,7 @@ Mục đích: trong lúc dùng AgentRoom có sẵn bằng chứng để sửa l�
 
 ## Cách dùng
 
-- VS Code: nút ⚑ trên thanh tab của chat, hoặc `AgentRoom: Ghi một vấn đề / lỗi`, `AgentRoom: Xuất báo cáo lỗi (Markdown)` (ghi `.agentroom/state/issues-report.md` rồi mở).
+- VS Code: mục ⚑ trong menu **Thêm** ở thanh tab của chat (khung rộng thì nút ⚑ hiện sẵn), hoặc `AgentRoom: Ghi một vấn đề / lỗi`, `AgentRoom: Xuất báo cáo lỗi (Markdown)` (ghi `.agentroom/state/issues-report.md` rồi mở).
 - Telegram: `/issue <mô tả>`, `/issues`.
 - Daemon: `agentroom-daemon issues [list|export|report <mô tả>|fix <id> [ghi chú]|wontfix <id>]`.
 

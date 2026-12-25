@@ -21,7 +21,7 @@
 
 ```
 ┌──────────────────────── VS Code ────────────────────────┐
-│ Webview (media/main.js)                                 │
+│ Webview (media/main.js, media/view.js)                  │
 │   team bar · chat · tasks · approval cards · composer   │
 │              ▲ postMessage / onDidReceiveMessage        │
 │ ─────────────┼───────────────────────────────────────── │
@@ -93,7 +93,7 @@ be xong → complete_task(T1) → T2 (UI, dependsOn T1) mở → báo @fe
 | | 0.2 | Kiểu dữ liệu + cấu hình YAML có validate | `types.ts`, `config.ts` | 0.5 | Cấu hình mẫu parse được; báo lỗi rõ khi sai | ✅ |
 | | 0.3 | Lưu trữ room | `store.ts` | 0.5 | Mở lại VS Code vẫn còn chat, task, session | ✅ |
 | **P1 Một worker chạy được** | 1.1 | ClaudeAdapter: stream, resume, persona, MCP, env account | `adapters/claude.ts` | 1.5 | Gửi tin → Claude trả lời trong chat; lượt sau nhớ ngữ cảnh | ✅ (cần chạy thử với account thật) |
-| | 1.2 | Webview chat: team bar, tin nhắn, composer, @mention | `ui/chatView.ts`, `media/*` | 2 | Gõ @ / click worker để mention; trạng thái realtime | ✅ |
+| | 1.2 | Webview chat: team bar, tin nhắn, composer, @mention | `ui/chatView.ts`, `media/*` | 2 | Gõ @ để chọn người từ gợi ý, hoặc bấm worker rồi **Nhắn**; trạng thái realtime | ✅ |
 | | 1.3 | Duyệt quyền tool trên UI | `room.ts`, `main.js` | 1 | Edit/Bash ngoài allowlist hiện thẻ Cho phép/Từ chối | ✅ |
 | **P2 Nhiều worker** | 2.1 | Router @mention / coordinator / hop limit | `router.ts` | 0.5 | Test: hai agent ping nhau dừng ở giới hạn | ✅ |
 | | 2.2 | Scheduler theo account + backoff rate limit | `scheduler.ts` | 1 | Test: không vượt `maxConcurrent`; 429 → chờ → chạy lại | ✅ |

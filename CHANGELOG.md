@@ -2,6 +2,18 @@
 
 Mỗi phiên bản có một mục ở đây **và** README được cập nhật cho khớp (bản cài `.vsix`, bảng tính năng, danh sách tài liệu, settings). `test/readme.test.ts` kiểm tra điều này.
 
+## Chưa phát hành
+- **Giao diện chat gọn và dễ dùng hơn.** Trước đây với 5 worker và một yêu cầu duyệt, khung chat chỉ còn một phần nhỏ của thanh bên.
+  - Mỗi worker là một nhãn nhỏ; bấm vào để xem chi tiết, đổi mức tự chủ, nhắn, mở hồ sơ hoặc dừng. Worker ở Full luôn có viền đỏ và chữ `⚡ Full`. Worker đang chạy hiện ngay trên ô nhập, kèm nút dừng.
+  - Câu trả lời của worker hiển thị định dạng Markdown (tiêu đề, danh sách, bảng, khối mã có nút chép, liên kết http/https). Tin của bạn và tin hệ thống giữ nguyên văn.
+  - Thẻ duyệt hiện từng yêu cầu một, đọc được ngay (lệnh, đường dẫn, phần xóa và thêm) thay cho JSON. Mọi trường vẫn hiện đủ, phần bị cắt được báo rõ, ký tự ẩn được viết ra. Nút bấm khóa nửa giây khi thẻ mới hiện, để bấm đúp không duyệt nhầm yêu cầu kế tiếp.
+  - Ô nhập có nút gửi, tự cao theo nội dung, gợi ý tên khi gõ `@` (gõ không dấu cũng được, có cả `@all`) và `/goal` khi gõ `/`.
+  - Đang đọc tin cũ thì chat không tự cuộn; có nút về tin mới nhất kèm số tin mới. Tab Chat và Tasks có số đếm.
+  - Tab ít dùng nằm trong menu **Thêm** khi khung hẹp. Tab Tasks dùng tên cột tiếng Việt, ẩn cột rỗng và gập việc đã xong.
+  - Có màn hình bắt đầu khi chưa có tin, và nút tạo cấu hình khi project chưa có đội.
+  - Bấm vào worker không còn chèn `@id` ngay; dùng gợi ý `@` hoặc nút **Nhắn**.
+  - Đã thử bằng Chromium với trang do extension sinh ra (cùng CSP) và dữ liệu giả; chưa thử trong VS Code thật.
+
 ## 0.16.0
 - **`/goal`: giao mục tiêu cho cả đội** (`docs/GOALS.md`). Lead làm hoặc chia task; phòng tự gọi lead làm tiếp cho tới khi kiểm tra cuối đạt (hoặc bạn xác nhận), và dừng hỏi bạn khi chạm trần chi phí/lượt (mặc định $5, 60 lượt), bế tắc hoặc lead báo vướng. Chỉ bạn đặt, sửa, tiếp tục hoặc dừng được, trong chat hoặc Telegram. Không dùng thì không có gì thay đổi, và worker không phải nạp thêm tool nào.
 

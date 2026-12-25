@@ -8,7 +8,9 @@
     const s = (EN && EN[key]) || key;
     return params ? s.replace(/\{(\w+)\}/g, (m, k) => (k in params ? String(params[k]) : m)) : s;
   };
+  const { inline, parse, approvalParts, mentionAt, matchWorkers } = globalThis.ARView;
   const state = {
+    approvals: [], approvalAt: 0, openWorker: null, stick: true, chatTop: 0, unread: 0, below: 0, loading: false,
     workers: [], plans: [], byId: new Map(), answers: new Map(), replyTo: null, statuses: {}, tasks: [], drafts: [], accounts: [], todayByWorker: {},
     usage: null, range: "today", schedules: [], hooks: { port: null, hooks: [], calls: [] },
     profile: null, profileWorker: null, hostList: [], telegram: null, panels: [], settings: null,
@@ -26,47 +28,148 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const btn = (label, onclick, cls) => { const b = el("button", cls || "small", label); b.onclick = onclick; return b; };
   const send = (m) => vscode.postMessage(m);
+  /** A quiet button with only a symbol: the title is also what a screen reader says. */
+  const icon = (label, title, onclick) => { const b = btn(label, onclick, "icon"); b.title = title; b.setAttribute("aria-label", title); return b; };
 
   const tok = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
   const usd = (n) => "$" + (n > 0 && n < 0.01 ? n.toFixed(4) : n.toFixed(2));
   const when = (ts) => ts ? new Date(ts).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
   // ---------- team bar ----------
+  // One small chip per worker; a click opens the details of one worker. What is running now is listed right above the composer, with its stop button.
+  const NEEDS_LABEL = new Set(["waiting_approval", "rate_limited", "over_budget", "error"]);
+  const statusOf = (id) => state.statuses[id] || { state: "idle" };
   function renderTeam() {
-    const team = $("team");
+    // A list the person has open must not be rebuilt under the pointer; it is redrawn when they leave it.
+    if (document.activeElement?.classList.contains("autonomy")) { state.teamStale = true; renderActivity(); return; }
+    state.teamStale = false;
+    const team = $("team"), had = document.activeElement?.closest?.("#team") ? document.activeElement.dataset.key : null;
     team.replaceChildren();
+    team.hidden = !state.workers.length;
+    const chips = el("div", "chips");
     for (const w of state.workers) {
-      const s = state.statuses[w.id] || { state: "idle" };
-      const card = tint(el("div", `worker ${s.state}`), w.id);
-      card.title = `${w.role} · ${w.provider}${w.skills.length ? " · " + w.skills.join(", ") : ""}`;
-      card.append(el("span", "dot"), el("b", null, w.name), el("span", "id", "@" + w.id));
-      if (w.host) { const h = el("span", "host", "⇄ " + w.host); h.title = tr("Chạy trên máy {host}", { host: w.host }); card.append(h); }
-      const cost = state.todayByWorker[w.id];
-      if (cost > 0) card.append(el("span", "cost", usd(cost)));
-      card.append(el("span", "state", STATE_LABEL[s.state] + (s.activity ? ` — ${s.activity}` : "")));
-      const info = btn("ⓘ", (e) => { e.stopPropagation(); openProfile(w.id); }, "stop");
-      info.title = tr("Hồ sơ: SOUL, trí nhớ, skills");
-      card.append(info);
-      const mode = w.autonomy || "manual";
-      card.classList.add("mode-" + mode);
-      const sel = el("select", "autonomy");
-      for (const [v, label] of [["manual", "🛡 Manual"], ["auto", "🤖 Auto"], ["full", "⚡ Full"]]) { const o = el("option", null, label); o.value = v; sel.append(o); }
-      sel.value = mode;
-      sel.title = tr("Mức tự chủ: Manual hỏi mọi thao tác · Auto tự duyệt việc an toàn, chặn xóa file/hệ thống/sudo, hỏi khi không chắc · Full không hỏi (cần xác nhận)");
-      sel.onclick = (e) => e.stopPropagation();
-      sel.onchange = (e) => { e.stopPropagation(); send({ type: "setAutonomy", workerId: w.id, mode: sel.value }); };
-      card.append(sel);
-      if (s.state !== "idle") {
-        const stop = btn("■", (e) => { e.stopPropagation(); send({ type: "stop", workerId: w.id }); }, "stop");
-        stop.title = tr("Dừng worker này");
-        card.append(stop);
-      }
-      card.onclick = () => insertMention(w.id);
-      team.append(card);
+      const s = statusOf(w.id), mode = w.autonomy || "manual", open = state.openWorker === w.id;
+      const chip = tint(el("button", `worker ${s.state} mode-${mode}`), w.id);
+      chip.dataset.key = "chip-" + w.id;
+      chip.append(el("span", "dot"), el("b", null, w.name));
+      if (mode === "full") chip.append(el("span", "full", "⚡ Full"));
+      if (w.host) chip.append(el("span", "host", "⇄ " + w.host));
+      if (NEEDS_LABEL.has(s.state)) chip.append(el("span", "state", STATE_LABEL[s.state]));
+      chip.title = `@${w.id} · ${w.role} · ${STATE_LABEL[s.state]}`;
+      chip.setAttribute("aria-label", chip.title.replace("@" + w.id, w.name) + ` · ${mode}`);
+      chip.setAttribute("aria-expanded", String(open));
+      chip.onclick = () => { state.openWorker = open ? null : w.id; renderTeam(); };
+      chips.append(chip);
     }
+    team.append(chips);
+    const w = state.workers.find((x) => x.id === state.openWorker);
+    if (w) team.append(workerDetail(w));
+    if (had) team.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus();
+    renderActivity();
+  }
+
+  function workerDetail(w) {
+    const s = statusOf(w.id), cost = state.todayByWorker[w.id];
+    const box = tint(el("div", "worker-detail"), w.id);
+    box.append(el("div", null, `@${w.id} · ${w.role}`));
+    box.append(el("div", "meta", [STATE_LABEL[s.state] + (s.activity ? `: ${s.activity}` : ""), w.host ? tr("Chạy trên máy {host}", { host: w.host }) : w.provider, cost > 0 ? tr("{usd} hôm nay", { usd: usd(cost) }) : ""].filter(Boolean).join(" · ")));
+    const row = el("div", "row");
+    const sel = el("select", "autonomy");
+    for (const [v, label] of [["manual", "🛡 Manual"], ["auto", "🤖 Auto"], ["full", "⚡ Full"]]) { const o = el("option", null, label); o.value = v; sel.append(o); }
+    sel.value = w.autonomy || "manual";
+    sel.title = tr("Mức tự chủ: Manual hỏi mọi thao tác · Auto tự duyệt việc an toàn, chặn xóa file/hệ thống/sudo, hỏi khi không chắc · Full không hỏi (cần xác nhận)");
+    sel.setAttribute("aria-label", tr("Mức tự chủ"));
+    // The host decides (Full needs a confirmation there), so the list goes back to the real value until it answers.
+    sel.onchange = () => { send({ type: "setAutonomy", workerId: w.id, mode: sel.value }); sel.blur(); renderTeam(); };
+    sel.onblur = () => { if (state.teamStale) setTimeout(renderTeam); };
+    const key = (b, k) => { b.dataset.key = k; return b; };
+    row.append(sel, key(btn(tr("Nhắn"), () => insertMention(w.id)), "say"), key(btn(tr("Hồ sơ"), () => openProfile(w.id)), "profile"));
+    if (s.state !== "idle") row.append(key(btn(tr("Dừng"), () => send({ type: "stop", workerId: w.id })), "stop"));
+    box.append(row);
+    return box;
+  }
+
+  function renderActivity() {
+    const box = $("activity");
+    const busy = state.workers.filter((w) => ["working", "queued"].includes(statusOf(w.id).state));
+    const had = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    box.replaceChildren();
+    box.hidden = !busy.length;
+    for (const w of busy) {
+      const s = statusOf(w.id), line = tint(el("div", "act " + s.state), w.id);
+      const what = el("span", "what", s.activity || STATE_LABEL[s.state]);
+      what.title = s.activity || "";
+      const stop = icon("■", tr("Dừng {name}", { name: w.name }), () => send({ type: "stop", workerId: w.id }));
+      stop.dataset.key = "stop-" + w.id;
+      line.append(el("span", "dot"), el("b", null, w.name), what, stop);
+      box.append(line);
+    }
+    if (had) box.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus();
   }
 
   // ---------- chat ----------
+  function tokensInto(node, tokens) {
+    for (const x of tokens) {
+      if (x.t === "text") node.append(document.createTextNode(x.v));
+      else if (x.t === "code") node.append(el("code", null, x.v));
+      else if (x.t === "mention") node.append(mention(x.v));
+      else if (x.t === "link") { const a = el("a", null, x.v); a.href = x.href; a.title = x.href; node.append(a); }
+      else node.append(tokensInto(el(x.t), x.c));
+    }
+    return node;
+  }
+  const inlineInto = (node, text) => tokensInto(node, inline(text));
+  const mention = (part) => { const id = part.slice(1); return tint(el("span", colorOf(id) ? "mention worker-mention" : "mention", part), id); };
+  function markdownInto(node, text) {
+    for (const b of parse(text)) {
+      if (b.t === "p") node.append(inlineInto(el("p"), b.v));
+      else if (b.t === "h") { const h = inlineInto(el("p", "h h" + Math.min(3, b.n)), b.v); h.setAttribute("role", "heading"); h.setAttribute("aria-level", String(Math.min(6, b.n + 2))); node.append(h); }
+      else if (b.t === "hr") node.append(el("hr"));
+      else if (b.t === "quote") node.append(inlineInto(el("blockquote"), b.v));
+      else if (b.t === "code") {
+        const box = el("div", "code"), pre = el("pre", null, b.v);
+        pre.tabIndex = 0;
+        const copy = btn(tr("Chép"), () => navigator.clipboard.writeText(b.v).then(() => { copy.textContent = tr("Đã chép"); setTimeout(() => (copy.textContent = tr("Chép")), 1500); }, () => {}), "copy");
+        box.append(pre, copy);
+        node.append(box);
+      } else if (b.t === "list") {
+        const l = el("div", "list");
+        l.setAttribute("role", "list");
+        for (const it of b.items) { const li = el("div", "li d" + it.depth); li.setAttribute("role", "listitem"); li.append(el("span", "mark", it.mark), inlineInto(el("span", "txt"), it.v)); l.append(li); }
+        node.append(l);
+      } else if (b.t === "table") {
+        const wrap = el("div", "tablewrap"), t = el("table"), hr = el("tr");
+        for (const c of b.head) hr.append(inlineInto(el("th"), c));
+        t.append(hr);
+        for (const r of b.rows) { const tr_ = el("tr"); for (const c of r) tr_.append(inlineInto(el("td"), c)); t.append(tr_); }
+        wrap.append(t); node.append(wrap);
+      }
+    }
+    return node;
+  }
+
+  // The chat follows new messages only while the person is at the end; otherwise a button says how many are below.
+  function toEnd() { const c = $("chat"); state.stick = true; state.below = 0; c.scrollTop = c.scrollHeight; renderJump(); }
+  function renderJump() {
+    const j = $("jump");
+    j.hidden = $("chat").hidden || state.stick;
+    j.textContent = state.below ? tr("↓ {n} tin mới", { n: state.below }) : tr("↓ Tin mới nhất");
+    const b = $("chatBadge");
+    b.hidden = !state.unread; b.textContent = String(state.unread || "");
+  }
+  $("chat").addEventListener("scroll", () => {
+    const c = $("chat");
+    // A scroll caused by the view changing height is not the person scrolling; the observer below handles it.
+    if (c.hidden || c.clientHeight !== state.chatH) return;
+    state.chatTop = c.scrollTop;
+    state.stick = c.scrollHeight - c.scrollTop - c.clientHeight < 40;
+    if (state.stick) state.below = 0;
+    renderJump();
+  });
+  // The space for the chat changes when an approval, a detail or a longer draft appears: stay at the end if we were there.
+  new ResizeObserver(() => { const c = $("chat"); if (c.hidden) return; state.chatH = c.clientHeight; if (state.stick) c.scrollTop = c.scrollHeight; }).observe($("chat"));
+  $("jump").addEventListener("click", toEnd);
+
   function renderMessage(m) {
     const row = tint(el("article", `msg from-${m.from === "user" ? "user" : m.from === "system" ? "system" : "agent"}`), m.from);
     const head = el("div", "head");
@@ -75,25 +178,21 @@
     if (m.readOnly) head.append(el("span", "tag ro", tr("chỉ đọc")));
     if (m.source === "telegram") { const t = el("span", "tag", "📱"); t.title = tr("Gửi từ Telegram"); head.append(t); }
     if (m.to.length) head.append(el("span", "to", "→ " + m.to.map(nameOf).join(", ")));
-    if (m.turnId) {
-      const b = btn("🔍", () => send({ type: "inspect", turnId: m.turnId }), "stop");
-      b.title = tr("Context Inspector: xem chính xác những gì đã gửi cho model ở lượt này");
-      head.append(b);
-    }
-    head.append(el("time", null, new Date(m.ts).toLocaleTimeString()));
-    if (m.from !== "user" && m.from !== "system") {
-      const r = btn("↩", () => startReply(m), "stop");
-      r.title = tr("Trả lời đúng tin này");
-      head.append(r);
-    }
+    const acts = el("span", "acts");
+    if (m.turnId) acts.append(icon("🔍", tr("Context Inspector: xem chính xác những gì đã gửi cho model ở lượt này"), () => send({ type: "inspect", turnId: m.turnId })));
+    if (m.from !== "user" && m.from !== "system") acts.append(icon("↩", tr("Trả lời đúng tin này"), () => startReply(m)));
+    const time = el("time", null, new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    time.title = new Date(m.ts).toLocaleString();
+    head.append(acts, time);
     state.byId.set(m.id, m);
     row.id = "msg-" + m.id;
     const body = el("div", "body");
-    // Highlight @mentions without using innerHTML. A question with options shows just the question; the options are buttons.
-    for (const part of (m.options ? m.options.question : m.text).split(/(@[\w-]+)/g)) {
-      if (!part.startsWith("@")) { body.append(document.createTextNode(part)); continue; }
-      body.append(tint(el("span", colorOf(part.slice(1)) ? "mention worker-mention" : "mention", part), part.slice(1)));
-    }
+    // Built from text nodes only. A question with options shows just the question; the options are buttons. Only workers write Markdown on purpose.
+    const text = m.options ? m.options.question : m.text;
+    if (m.from === "user" || m.from === "system") {
+      body.classList.add("plain");
+      for (const part of text.split(/(@[\w-]+)/g)) body.append(part.startsWith("@") ? mention(part) : document.createTextNode(part));
+    } else markdownInto(body, text);
     const quoted = m.replyTo ? state.byId.get(m.replyTo) : null;
     if (m.replyTo) {
       const q = el("div", "quote");
@@ -105,9 +204,14 @@
     if (m.options) row.append(renderOptions(m));
     if (m.choice) { state.answers.set(m.choice.message, m.choice.option); markAnswered(m.choice.message, m.choice.option); }
     const chat = $("chat");
-    const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+    chat.querySelector(".welcome")?.remove();
     chat.append(row);
-    if (atBottom) chat.scrollTop = chat.scrollHeight;
+    if (state.loading) return;
+    if (m.from === "user" && !m.source) state.stick = true;
+    if (chat.hidden) { if (m.from !== "user" && m.from !== "system") state.unread++; }
+    else if (state.stick) chat.scrollTop = chat.scrollHeight;
+    else if (m.from !== "system") state.below++;
+    renderJump();
   }
 
   // ---------- reply and options ----------
@@ -137,8 +241,7 @@
     const bar = $("replybar");
     bar.replaceChildren();
     const text = (m.options ? m.options.question : m.text).replace(/\s+/g, " ").slice(0, 120);
-    const x = btn("✕", () => clearReply(), "stop");
-    x.title = tr("Bỏ trả lời");
+    const x = icon("✕", tr("Bỏ trả lời"), () => clearReply());
     bar.append(el("span", "rb", tr("↩ Trả lời {name}: {text}", { name: nameOf(m.from), text })), x);
     bar.hidden = false;
     showTab("chat");
@@ -162,24 +265,36 @@
     const say = (args) => send({ type: "send", text: "/goal " + args });
     if (g.status === "held") row.append(btn(tr("Làm tiếp"), () => say("continue"), "small"));
     row.append(btn(tr("Dừng mục tiêu"), () => say("stop"), "small"));
-    box.append(row, el("div", "meta", `${g.status === "held" ? "⏸ " + (g.reason || tr("tạm dừng")) + " · " : ""}${usd(g.spent)} / ${usd(g.capUsd)} · ${tr("{n} / {max} lượt", { n: g.turns, max: g.capTurns })} · task ${g.tasksDone}/${g.tasksTotal}`));
+    const track = el("div", "bar-track"), fill = el("span", "bar-fill"), pct = Math.min(100, Math.max((g.spent / g.capUsd) * 100 || 0, (g.turns / g.capTurns) * 100 || 0));
+    fill.style.width = pct + "%";
+    if (pct >= 80) fill.classList.add("warn");
+    track.title = tr("Phần trần chi phí hoặc lượt đã dùng");
+    track.append(fill);
+    box.append(row, track, el("div", "meta", `${g.status === "held" ? "⏸ " + (g.reason || tr("tạm dừng")) + " · " : ""}${usd(g.spent)} / ${usd(g.capUsd)} · ${tr("{n} / {max} lượt", { n: g.turns, max: g.capTurns })} · task ${g.tasksDone}/${g.tasksTotal}`));
   }
 
   // ---------- tasks ----------
   function renderTasks() {
     const box = $("tasks");
     box.replaceChildren();
-    for (const col of ["blocked", "todo", "in_progress", "done"]) {
+    const LABEL = { in_progress: tr("Đang làm"), blocked: tr("Đang vướng"), todo: tr("Chưa làm"), done: tr("Đã xong") };
+    const open = state.tasks.filter((t) => t.status !== "done").length;
+    $("taskBadge").hidden = !open; $("taskBadge").textContent = String(open || "");
+    if (!state.tasks.length) box.append(el("p", "empty", tr("Chưa có task. Giao việc trong chat, worker điều phối sẽ chia thành task ở đây.")));
+    for (const col of ["in_progress", "blocked", "todo", "done"]) {
       const list = state.tasks.filter((t) => t.status === col);
-      const c = el("div", "col");
-      c.append(el("h4", null, `${col} (${list.length})`));
+      if (!list.length) continue;
+      // Finished work is folded away unless it is all there is.
+      const c = el(col === "done" ? "details" : "div", "col " + col);
+      if (col === "done") { c.open = state.doneOpen ?? !open; c.ontoggle = () => { if (c.isConnected) state.doneOpen = c.open; }; }
+      c.append(el(col === "done" ? "summary" : "h4", null, `${LABEL[col]} (${list.length})`));
       for (const t of list) {
-        const card = el("div", "task");
-        card.append(el("b", null, `[${t.id}] ${t.title}`));
+        const card = t.assignee ? tint(el("div", "task owned"), t.assignee) : el("div", "task");
+        card.append(el("b", null, t.title));
         const spent = taskCost(t.id);
-        card.append(el("div", "meta", `${t.assignee ? "@" + t.assignee : tr("chưa giao")}${t.dependsOn.length ? " · " + tr("cần {ids}", { ids: t.dependsOn.join(", ") }) : ""}${spent ? " · " + usd(spent) : ""}`));
-        if (t.checks) card.append(el("div", "meta", tr("kiểm tra: {names}", { names: t.checks.join(", ") }) + (t.status === "done" ? "" : t.checkHold ? " · " + tr("chờ bạn quyết định") : t.checkFails ? " · " + tr("trượt {n} lần", { n: t.checkFails }) : "")));
-        if (t.result) card.append(el("div", "result", t.result));
+        card.append(el("div", "meta", `${t.id} · ${t.assignee ? nameOf(t.assignee) : tr("chưa giao")}${t.dependsOn.length ? " · " + tr("cần {ids}", { ids: t.dependsOn.join(", ") }) : ""}${spent ? " · " + usd(spent) : ""}`));
+        if (t.checks) card.append(el("div", "meta" + (t.status !== "done" && (t.checkHold || t.checkFails) ? " warn" : ""), tr("kiểm tra: {names}", { names: t.checks.join(", ") }) + (t.status === "done" ? "" : t.checkHold ? " · " + tr("chờ bạn quyết định") : t.checkFails ? " · " + tr("trượt {n} lần", { n: t.checkFails }) : "")));
+        if (t.result) card.append(markdownInto(el("div", "result body"), t.result));
         c.append(card);
       }
       box.append(c);
@@ -482,24 +597,50 @@
   }
 
   // ---------- approvals ----------
-  function renderApproval(req) {
-    const card = el("div", "approval");
-    card.id = "ap-" + req.id;
-    card.append(el("b", null, tr("{name} muốn dùng {tool}", { name: nameOf(req.workerId), tool: req.tool })));
+  // One request at a time, so the chat stays readable; the arrows go through the others.
+  function renderApprovals() {
+    const box = $("approvals"), list = state.approvals;
+    box.replaceChildren();
+    box.hidden = !list.length;
+    if (!list.length) return;
+    state.approvalAt = Math.max(0, Math.min(state.approvalAt, list.length - 1));
+    const req = list[state.approvalAt], card = tint(el("div", "approval"), req.workerId), head = el("div", "aphead");
+    card.setAttribute("role", "group");
+    head.append(el("b", null, tr("{name} muốn dùng {tool}", { name: nameOf(req.workerId), tool: req.tool })));
+    if (list.length > 1) {
+      const go = (d) => () => { state.approvalAt = (state.approvalAt + d + list.length) % list.length; renderApprovals(); };
+      head.append(icon("‹", tr("Yêu cầu trước"), go(-1)), el("span", "meta", `${state.approvalAt + 1}/${list.length}`), icon("›", tr("Yêu cầu sau"), go(1)));
+    }
+    card.append(head);
     if (req.reason) card.append(el("div", "meta warn", req.reason));
-    card.append(el("pre", null, JSON.stringify(req.input, null, 2).slice(0, 2000)));
-    const yes = el("button", "allow", tr("Cho phép"));
-    const no = el("button", "deny", tr("Từ chối"));
-    yes.onclick = () => send({ type: "approve", id: req.id, allow: true });
-    no.onclick = () => send({ type: "approve", id: req.id, allow: false });
-    card.append(yes, no);
-    $("approvals").append(card);
+    const what = el("div", "what");
+    what.tabIndex = 0;
+    for (const p of approvalParts(req.input)) {
+      if (p.kind === "field") { const f = el("div", "field"); f.append(el("span", "key", p.key + ": "), document.createTextNode(p.v)); what.append(f); }
+      else what.append(el(p.kind === "path" ? "div" : "pre", p.kind, p.v));
+      if (p.cut) what.append(el("div", "meta warn", tr("Còn {n} ký tự chưa hiện.", { n: p.cut })));
+    }
+    card.append(what);
+    const yes = el("button", "allow", tr("Cho phép")), no = el("button", "deny", tr("Từ chối")), row = el("div", "row");
+    const answer = (allow) => () => { yes.disabled = no.disabled = true; send({ type: "approve", id: req.id, allow }); setTimeout(() => (yes.disabled = no.disabled = false), 4000); };
+    yes.onclick = answer(true); no.onclick = answer(false);
+    row.append(yes, no);
+    card.append(row);
+    box.append(card);
+    // The next request takes the place of the one just answered: a double click must not answer it unread.
+    if (state.approvalShown !== req.id) {
+      state.approvalShown = req.id;
+      state.approvalReady = Date.now() + 500;
+    }
+    const wait = state.approvalReady - Date.now();
+    if (wait > 0) { yes.disabled = no.disabled = true; setTimeout(() => (yes.disabled = no.disabled = false), wait); }
   }
 
   function insertMention(id) {
+    showTab("chat");
     const input = $("input");
     input.value = (input.value && !input.value.endsWith(" ") ? input.value + " " : input.value) + "@" + id + " ";
-    input.focus();
+    grow(); input.focus();
   }
 
   // ---------- settings ----------
@@ -569,29 +710,63 @@
 
   // ---------- tabs ----------
   function showTab(name) {
-    document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === name));
+    closeMore();
+    document.querySelectorAll("nav button[data-tab]").forEach((x) => { const on = x.dataset.tab === name; x.classList.toggle("on", on); if (on) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current"); });
     document.querySelectorAll(".tab").forEach((t) => { t.hidden = t.id !== name; });
+    if (name === "chat") { state.unread = 0; const c = $("chat"); c.scrollTop = state.stick ? c.scrollHeight : state.chatTop; }
+    renderJump(); renderMore();
     if (name === "profile" && !state.profileWorker && state.workers.length) openProfile(state.workers[0].id);
     if (name === "settings") send({ type: "getSettings" });
   }
+  // In a narrow side bar the less used tabs sit in a menu; the button shows which one of them is open.
+  function renderMore() {
+    const on = $("moreMenu").querySelector("button.on"), dot = [...$("moreMenu").querySelectorAll(".badge")].some((b) => !b.hidden);
+    const more = $("more");
+    more.textContent = (on ? on.firstChild.textContent : tr("Thêm")) + " ▾";
+    more.classList.toggle("on", !!on);
+    if (dot && !on) more.append(el("span", "badge", "•"));
+  }
+  function closeMore() { $("moreMenu").classList.remove("open"); $("more").setAttribute("aria-expanded", "false"); }
+  $("more").addEventListener("click", () => {
+    const open = $("moreMenu").classList.toggle("open");
+    $("more").setAttribute("aria-expanded", String(open));
+    if (open) $("moreMenu").querySelector("button")?.focus();
+  });
+  document.addEventListener("click", (e) => { if (!e.target.closest?.("#more, #moreMenu")) closeMore(); });
+  $("moreMenu").addEventListener("keydown", (e) => {
+    const items = [...$("moreMenu").querySelectorAll("button")], i = items.indexOf(document.activeElement);
+    if (e.key === "Escape") { closeMore(); $("more").focus(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus(); }
+  });
   document.querySelectorAll("nav button[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
-  $("flag")?.addEventListener("click", () => send({ type: "reportIssue" }));
+  $("flag")?.addEventListener("click", () => { closeMore(); send({ type: "reportIssue" }); });
+
+  // Before the first message: what to do next, with examples that fill the composer (nothing is sent by itself).
+  function renderWelcome() {
+    const box = el("div", "welcome"), lead = state.workers.find((w) => w.coordinator) || state.workers[0];
+    box.append(el("b", null, tr("Giao việc cho đội")), el("p", null, tr("Nhắn {name} để chia việc, hoặc gõ @ để gọi thẳng một người. Chọn một ví dụ để bắt đầu:", { name: lead.name })));
+    for (const t of [`@${lead.id} ` + tr("đọc project này rồi tóm tắt cấu trúc và việc nên làm trước"), "/goal " + tr("mọi test đều đạt")]) box.append(btn(t, () => { const i = $("input"); i.value = t; grow(); i.focus(); }, "example"));
+    $("chat").append(box);
+  }
 
   function badge() {
     const b = $("draftBadge");
     b.hidden = !state.drafts.length;
     b.textContent = state.drafts.length ? String(state.drafts.length) : "";
+    renderMore();
   }
 
   window.addEventListener("message", ({ data }) => {
     switch (data.type) {
       case "init": {
         $("chat").replaceChildren();
-        $("approvals").replaceChildren();
+        state.approvals = []; state.unread = state.below = 0; state.stick = true;
         state.byId.clear(); state.answers.clear(); clearReply();
         if (!data.state) {
-          $("chat").append(el("p", "empty", tr("Chưa có .agentroom/workers.yaml. Chạy lệnh “AgentRoom: Tạo cấu hình workers mẫu”.")));
-          state.workers = []; state.goal = null; renderGoal(); renderTeam(); return;
+          const box = el("div", "welcome");
+          box.append(el("b", null, tr("Chưa có đội trong project này")), el("p", null, tr("Tạo file cấu hình mẫu, rồi sửa tên và vai của từng worker cho hợp với bạn.")), btn(tr("Tạo cấu hình mẫu"), () => send({ type: "initConfig" }), "primary"));
+          $("chat").append(box);
+          state.workers = []; state.tasks = []; state.goal = null; renderGoal(); renderTeam(); renderTasks(); renderApprovals(); renderJump(); return;
         }
         const s = data.state;
         state.workers = s.workers;
@@ -608,8 +783,10 @@
         state.hostList = data.hosts ? data.hosts.hosts : [];
         state.telegram = data.telegram ? data.telegram.status : null;
         state.panels = data.panels || [];
-        s.messages.forEach(renderMessage);
-        s.approvals.forEach(renderApproval);
+        state.loading = true;
+        try { s.messages.forEach(renderMessage); } finally { state.loading = false; }
+        if (!s.messages.length && state.workers.length) renderWelcome();
+        state.approvals = [...s.approvals]; renderApprovals(); toEnd();
         renderTeam(); renderTasks(); renderCost(); renderSched(); renderHosts(); renderProfile(); renderPanels(); badge();
         break;
       }
@@ -620,8 +797,14 @@
       case "plans": state.plans = data.plans; renderCost(); break;
       case "workers": state.workers = data.workers; renderTeam(); break;
       case "optionError": document.querySelector(`.options[data-msg="${CSS.escape(data.messageId)}"]`)?.querySelectorAll("button").forEach((b) => (b.disabled = false)); break;
-      case "approval": renderApproval(data.req); break;
-      case "approvalResolved": $("ap-" + data.id)?.remove(); break;
+      case "approval": if (!state.approvals.some((a) => a.id === data.req.id)) state.approvals.push(data.req); renderApprovals(); break;
+      case "approvalResolved": {
+        const i = state.approvals.findIndex((a) => a.id === data.id);
+        if (i < 0) break;
+        state.approvals.splice(i, 1);
+        if (i < state.approvalAt) state.approvalAt--;
+        renderApprovals(); break;
+      }
       case "usage": state.usage = data; state.range = data.range; state.accounts = data.accounts; state.todayByWorker = data.todayByWorker; renderTeam(); renderCost(); renderTasks(); break;
       case "drafts": state.drafts = data.drafts; badge(); renderProfile(); break;
       case "schedules": state.schedules = data.schedules; renderSched(); break;
@@ -749,11 +932,12 @@
         $("profile").after(sec);
         const b = el("button", null, p.title); b.dataset.tab = key; b.dataset.plugin = key;
         b.addEventListener("click", () => showTab(key));
-        nav.insertBefore(b, $("flag"));
+        $("moreMenu").insertBefore(b, $("flag"));
       }
       const tabBtn = nav.querySelector(`button[data-plugin="${CSS.escape(key)}"]`);
       tabBtn.textContent = p.title;
       if (p.badge) tabBtn.append(" ", el("span", "badge", String(p.badge)));
+      renderMore();
       // keep what the person is typing: scroll position survives, form values come from `ui.drafts`
       const top = sec.scrollTop;
       sec.replaceChildren();
@@ -785,14 +969,73 @@
     }
   }
 
-  $("input").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      const text = e.target.value.trim();
-      if (text) { send({ type: "send", text, ...(state.replyTo ? { replyTo: state.replyTo } : {}) }); clearReply(); }
-      e.target.value = "";
+  // ---------- composer ----------
+  const input = $("input");
+  const suggest = { items: [], at: 0, start: 0 };
+  /** The box grows with the text, up to about a third of the view. */
+  function grow() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight + 2, Math.max(60, innerHeight * 0.35)) + "px";
+    $("send").disabled = !input.value.trim();
+  }
+  function renderSuggest() {
+    const box = $("suggest");
+    box.replaceChildren();
+    box.hidden = !suggest.items.length;
+    input.setAttribute("aria-expanded", String(!box.hidden));
+    input.removeAttribute("aria-activedescendant");
+    suggest.items.forEach((it, i) => {
+      const o = el("div", "opt-s" + (i === suggest.at ? " on" : ""));
+      o.id = "sg-" + i;
+      o.setAttribute("role", "option"); o.setAttribute("aria-selected", String(i === suggest.at));
+      if (it.worker) { tint(o, it.worker.id); o.append(el("span", "swatch"), el("b", null, it.worker.name), el("span", "meta", `@${it.worker.id} · ${it.worker.role}`)); }
+      else o.append(el("b", null, it.insert.trim()), el("span", "meta", it.hint));
+      // mousedown, so the composer keeps the focus
+      o.onmousedown = (e) => { e.preventDefault(); suggest.at = i; pick(); };
+      box.append(o);
+      if (i === suggest.at) { input.setAttribute("aria-activedescendant", o.id); o.scrollIntoView({ block: "nearest" }); }
+    });
+  }
+  function updateSuggest() {
+    const caret = input.selectionStart, m = input.selectionEnd === caret ? mentionAt(input.value, caret) : null;
+    suggest.items = []; suggest.at = 0;
+    if (m) { suggest.start = m.start; suggest.items = matchWorkers(state.workers.length > 1 ? [...state.workers, { id: "all", name: tr("Cả đội"), role: tr("gọi mọi worker") }] : state.workers, m.query).slice(0, 8).map((worker) => ({ worker, insert: "@" + worker.id + " " })); }
+    else if (state.workers.length && /^\/\w*$/.test(input.value) && caret === input.value.length) {
+      suggest.start = 0;
+      suggest.items = [{ insert: "/goal ", hint: tr("giao mục tiêu cho cả đội") }].filter((x) => x.insert.startsWith(input.value));
     }
+    renderSuggest();
+  }
+  function closeSuggest() { suggest.items = []; renderSuggest(); }
+  function pick() {
+    const it = suggest.items[suggest.at], caret = input.selectionStart;
+    input.value = input.value.slice(0, suggest.start) + it.insert + input.value.slice(caret).replace(/^ /, "");
+    input.selectionStart = input.selectionEnd = suggest.start + it.insert.length;
+    closeSuggest(); grow();
+  }
+  function submit() {
+    const text = input.value.trim();
+    // Without a running room nobody would get it: keep what was typed.
+    if (!text || !state.workers.length) return;
+    send({ type: "send", text, ...(state.replyTo ? { replyTo: state.replyTo } : {}) });
+    clearReply(); input.value = ""; closeSuggest(); grow(); showTab("chat");
+  }
+  input.addEventListener("input", () => { grow(); updateSuggest(); });
+  input.addEventListener("click", updateSuggest);
+  input.addEventListener("blur", closeSuggest);
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (suggest.items.length) {
+      const n = suggest.items.length;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); suggest.at = (suggest.at + (e.key === "ArrowDown" ? 1 : -1) + n) % n; return renderSuggest(); }
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); return pick(); }
+      if (e.key === "Escape") { e.preventDefault(); return closeSuggest(); }
+    }
+    if (e.key === "Escape" && state.replyTo) return clearReply();
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
   });
+  $("composer").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+  grow();
 
   send({ type: "ready" });
 })();
