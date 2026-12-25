@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,4 +27,12 @@ test("validator: an unknown autonomy value is rejected", () => {
   const r = run(project("  - { id: be, name: B, role: r, account: c, coordinator: true, autonomy: yolo }\n"));
   assert.notEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /autonomy phải là manual, auto hoặc full/);
+});
+
+test("validator: baseUrl needs a token variable, and nativeApi needs baseUrl", () => {
+  const check = (account: string) => { const d = project("  - { id: be, name: B, role: r, account: c, coordinator: true }\n"); const f = join(d, ".agentroom", "workers.yaml"); writeFileSync(f, readFileSync(f, "utf8").replace("{ provider: claude }", account)); return run(d); };
+  assert.equal(check('{ provider: claude, baseUrl: "https://gw.example", authTokenEnv: TOK, nativeApi: true }').status, 0);
+  assert.equal(check('{ provider: codex, baseUrl: "https://gw.example/v1", authTokenEnv: TOK }').status, 0);
+  assert.match(check('{ provider: claude, baseUrl: "https://gw.example" }').stdout, /cần authTokenEnv/);
+  assert.match(check("{ provider: claude, nativeApi: true }").stdout, /chỉ dùng cùng baseUrl/);
 });

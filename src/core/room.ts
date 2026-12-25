@@ -17,7 +17,7 @@ import type { SessionMeta } from "./store";
 import { TaskBoard, type TaskChange } from "./tasks";
 import { GoalDriver, type GoalView, goalArgs, parseGoalCommand } from "./goal";
 import { FAILS_PER_LEVEL, MAX_CHECKS_PER_TASK, type CheckDef, type CheckDefs, type CheckResult, type TaskCheckState, nextLevel, runCheck } from "./checks";
-import { ApprovalRequest, ChatMessage, ChoiceSet, HUMAN, Provider, RoomConfig, SYSTEM, TASK_LEVELS, Task, TaskLevel, TaskView, TurnUsage, Worker, WorkerStatus } from "./types";
+import { ApprovalRequest, ChatMessage, ChoiceSet, HUMAN, Provider, RoomConfig, SYSTEM, TASK_LEVELS, Task, TaskLevel, TaskView, TurnUsage, Worker, WorkerStatus, foreignModels } from "./types";
 import { nextMidnight, UsageStore } from "./usage";
 import { DurableTurnQueue, type ClaimedTurn } from "../storage/turn-queue";
 import { ContextBroker } from "../context/broker";
@@ -1199,8 +1199,8 @@ export class Room extends EventEmitter<RoomEvents> {
     // The worker's `model:` names a model of its own provider; another endpoint has its own names.
     // A task has a difficulty level; the worker says which model (and effort) fits each level. Another endpoint has its own model names, so none is sent there.
     const picked = (taskId ? worker.levels?.[this.tasks.get(taskId)?.level as TaskLevel] : undefined) ?? undefined;
-    const runWorker: Worker = account.baseUrl && onFallback ? { ...worker, model: undefined } : picked?.model ? { ...worker, model: picked.model } : worker;
-    const effort = account.baseUrl ? undefined : picked?.effort;
+    const runWorker: Worker = foreignModels(account) && onFallback ? { ...worker, model: undefined } : picked?.model ? { ...worker, model: picked.model } : worker;
+    const effort = foreignModels(account) ? undefined : picked?.effort;
 
     const turnId = newTurnId();
     const startedAt = this.now();
@@ -1452,10 +1452,10 @@ export class Room extends EventEmitter<RoomEvents> {
    * (a plan limit counts those writes), and a big session costs far more to wake than a new one that starts from the memory,
    * the journal and the recent chat. So a big session is replaced when it is woken after limits.idleFreshMinutes.
    */
-  private dropIfIdle(worker: Worker, key: string, sessKey: string, account: { baseUrl?: string }) {
+  private dropIfIdle(worker: Worker, key: string, sessKey: string, account: { baseUrl?: string; nativeApi?: boolean }) {
     const minutes = this.deps.config.limits.idleFreshMinutes;
     const meta = this.sessionMeta[sessKey];
-    if (!minutes || worker.provider !== "claude" || account.baseUrl || !this.sessions[sessKey] || !meta?.end || !meta.ctx) return;
+    if (!minutes || worker.provider !== "claude" || foreignModels(account) || !this.sessions[sessKey] || !meta?.end || !meta.ctx) return;
     const idle = this.now() - meta.end;
     if (idle < minutes * 60_000 || meta.ctx < IDLE_FRESH_MIN_CTX) return;
     delete this.sessions[sessKey];

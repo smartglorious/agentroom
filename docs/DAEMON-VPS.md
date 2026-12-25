@@ -122,7 +122,7 @@ install -m 600 /dev/null ~/.agentroom/daemon.env
 #   AGENTROOM_HOOK_SECRET=...     (secretEnv của webhook)
 ```
 
-Account có `baseUrl` mà **thiếu** biến `authTokenEnv` thì AgentRoom **từ chối chạy** (để không gửi đăng nhập Claude của bạn sang endpoint khác).
+Account có `baseUrl` mà **thiếu** biến `authTokenEnv` thì AgentRoom **từ chối chạy** (để không gửi đăng nhập của bạn sang endpoint khác).
 
 ## 9. Chạy thường trực bằng systemd (người dùng) [CHƯA KIỂM unit thật]
 

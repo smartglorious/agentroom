@@ -62,6 +62,13 @@ export interface AgentAdapter {
   measureContext?(req: TurnRequest): Promise<ContextBreakdown | undefined>;
 }
 
+/** The token for the account's own endpoint. Without it the CLI would fall back to the person's own login and send THAT to the other endpoint. */
+export function endpointToken(account: Account): string {
+  const token = account.authTokenEnv ? process.env[account.authTokenEnv] : undefined;
+  if (!token) throw new Error(tr("Account {id} dùng baseUrl nhưng biến môi trường {name} chưa có giá trị trong tiến trình này, nên không chạy (để không gửi phiên đăng nhập của bạn sang endpoint khác). Đặt biến rồi khởi động lại VS Code.", { id: account.id, name: account.authTokenEnv ?? "authTokenEnv" }));
+  return token;
+}
+
 /** Env for a CLI child process, pointing it at the shared account's login. */
 export function accountEnv(account: Account, homeVar: string, keyVar: string): Record<string, string> {
   const env: Record<string, string> = {};
@@ -72,10 +79,11 @@ export function accountEnv(account: Account, homeVar: string, keyVar: string): R
     // Another endpoint: its token replaces any Anthropic key that happens to be in the environment, so the key is never sent there.
     env.ANTHROPIC_BASE_URL = account.baseUrl;
     delete env.ANTHROPIC_API_KEY;
-    // Without this token the CLI would fall back to the person's own Claude login and send THAT to the other endpoint.
-    const token = account.authTokenEnv ? process.env[account.authTokenEnv] : undefined;
-    if (!token) throw new Error(tr("Account {id} dùng baseUrl nhưng biến môi trường {name} chưa có giá trị trong tiến trình này, nên không chạy (để không gửi phiên đăng nhập Claude của bạn sang endpoint khác). Đặt biến rồi khởi động lại VS Code.", { id: account.id, name: account.authTokenEnv ?? "authTokenEnv" }));
-    env.ANTHROPIC_AUTH_TOKEN = token;
+    env.ANTHROPIC_AUTH_TOKEN = endpointToken(account);
+  } else if (account.baseUrl) {
+    // Codex takes the endpoint and its token as options (see CodexAdapter); no OpenAI key may go there.
+    delete env.OPENAI_API_KEY;
+    delete env.CODEX_API_KEY;
   }
   return env;
 }
