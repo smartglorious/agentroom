@@ -12,7 +12,7 @@ Gõ trong chat của phòng hoặc trên Telegram:
 | `/goal` | Xem tiến độ, chi phí, số lượt |
 | `/goal edit --max 10 <nội dung mới>` | Sửa nội dung, kiểm tra hoặc trần (phần không ghi thì giữ nguyên) |
 | `/goal continue <nhắn thêm>` | Làm tiếp khi đang tạm dừng; `--max 3` là thêm $3 tính từ lúc này |
-| `/goal stop` | Bỏ mục tiêu. Lượt đang chạy làm nốt; bấm ■ ở worker để dừng ngay |
+| `/goal stop` | Bỏ mục tiêu. Lượt đang chạy làm nốt; bấm ■ ở dòng worker đang chạy (ngay trên ô nhập) để dừng ngay |
 
 Tùy chọn phải đứng **trước** nội dung:
 

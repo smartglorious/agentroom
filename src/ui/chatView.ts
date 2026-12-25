@@ -33,6 +33,7 @@ type FromWebview =
   | { type: "allowBudget"; account: string }
   | { type: "copyHook"; id: string }
   | { type: "newSkill" }
+  | { type: "initConfig" }
   | { type: "panelAction"; panel: string; action: string; values?: unknown }
   | { type: "hostCheck"; name?: string }
   | { type: "refreshPlans" }
@@ -214,6 +215,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       return void (this.locked && this.post({ type: "locked", holder: this.locked }));
     }
     if (m.type === "newSkill") return void vscode.commands.executeCommand("agentroom.newSkill");
+    if (m.type === "initConfig") return void vscode.commands.executeCommand("agentroom.init");
     if (m.type === "takeOver") return void vscode.commands.executeCommand("agentroom.takeOver");
     // The Settings tab works without a running room (no project, or another window holds it).
     if (m.type === "getSettings") return void this.handlers?.settings().then((p) => this.post(p));
@@ -276,27 +278,32 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private html(webview: vscode.Webview, media: vscode.Uri) {
     const nonce = randomBytes(16).toString("base64");
     const css = webview.asWebviewUri(vscode.Uri.joinPath(media, "main.css"));
+    const view = webview.asWebviewUri(vscode.Uri.joinPath(media, "view.js"));
     const js = webview.asWebviewUri(vscode.Uri.joinPath(media, "main.js"));
     return `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${css}"></head>
 <body>
-  <header id="team"></header>
+  <header id="team" hidden></header>
   <nav>
-    <button data-tab="chat" class="on">Chat</button><button data-tab="tasks">Tasks</button><button data-tab="cost">${tr("Chi phí")}</button><button data-tab="sched">${tr("Lịch")}</button><button data-tab="hosts">${tr("Máy")}</button><button data-tab="profile">${tr("Hồ sơ")}<span id="draftBadge" hidden></span></button><button data-tab="settings">${tr("Cài đặt")}</button><button id="flag" class="flag" title="${tr("Ghi một vấn đề / lỗi")}">⚑</button>
+    <button data-tab="chat" class="on" aria-current="page">Chat<span id="chatBadge" class="badge" hidden></span></button><button data-tab="tasks">Tasks<span id="taskBadge" class="badge" hidden></span></button><button data-tab="cost">${tr("Chi phí")}</button><button id="more" aria-expanded="false" aria-controls="moreMenu">${tr("Thêm")} ▾</button>
+    <div id="moreMenu"><button data-tab="sched">${tr("Lịch")}</button><button data-tab="hosts">${tr("Máy")}</button><button data-tab="profile">${tr("Hồ sơ")}<span id="draftBadge" class="badge" hidden></span></button><button data-tab="settings">${tr("Cài đặt")}</button><button id="flag" class="flag" title="${tr("Ghi một vấn đề / lỗi")}">⚑ <span>${tr("Ghi một vấn đề / lỗi")}</span></button></div>
   </nav>
   <div id="goal" hidden></div>
-  <main id="chat" class="tab"></main>
+  <main id="chat" class="tab" role="log" aria-label="Chat"></main>
   <section id="tasks" class="tab" hidden></section>
   <section id="cost" class="tab" hidden></section>
   <section id="sched" class="tab" hidden></section>
   <section id="hosts" class="tab" hidden></section>
   <section id="profile" class="tab" hidden></section>
   <section id="settings" class="tab" hidden></section>
-  <div id="approvals"></div>
+  <div id="jumpbox"><button id="jump" hidden></button></div>
+  <div id="approvals" hidden></div>
+  <div id="activity" hidden></div>
   <div id="replybar" hidden></div>
-  <form id="composer"><textarea id="input" rows="2" placeholder="${tr("Nhắn cả nhóm… dùng @id để gọi ai đó (Enter để gửi)")}"></textarea></form>
+  <form id="composer"><div id="suggest" role="listbox" hidden></div><textarea id="input" rows="1" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false" aria-label="${tr("Nhắn cả nhóm, gõ @ để gọi ai đó")}" placeholder="${tr("Nhắn cả nhóm, gõ @ để gọi ai đó")}"></textarea><button id="send" title="${tr("Gửi (Enter)")}" aria-label="${tr("Gửi (Enter)")}" disabled>➤</button></form>
   <script nonce="${nonce}">window.__AR_LANG=${JSON.stringify(getLang())};window.__AR_EN=${getLang() === "en" ? JSON.stringify(EN).replace(/</g, "\\u003c") : "null"};</script>
+  <script nonce="${nonce}" src="${view}"></script>
   <script nonce="${nonce}" src="${js}"></script>
 </body></html>`;
   }
