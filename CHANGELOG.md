@@ -7,6 +7,7 @@ Nền để chạy phòng ở nơi khác ngoài VS Code. Người dùng extensio
 - **Runner tự gọi về hub qua WebSocket** (`docs/MULTI-MACHINE.md` mục 11), cho máy không mở được cổng SSH. Mất mạng dưới 60 giây không làm hỏng lượt đang chạy, kể cả lượt đang chờ duyệt. Chưa có cài đặt nào bật nó trong extension hay daemon; SSH vẫn như cũ.
 - **`nativeApi: true`** cho account có `baseUrl` là cổng trung chuyển tới chính nhà cung cấp: giữ tên model, `effort` và cách làm mới session nghỉ lâu. `baseUrl` không kèm `nativeApi` chạy như trước.
 - **Account Codex dùng được `baseUrl` + `authTokenEnv`** (trước đây bị bỏ qua). Thiếu token thì từ chối chạy; key OpenAI trong môi trường không bị gửi sang endpoint đó. Chưa kiểm chứng với Codex thật.
+- **Sửa mất lượt khi máy ngủ (chế độ `durable`):** máy ngủ hoặc bị treo lâu hơn 30 giây giữa một lượt thì khi tỉnh lại, kết quả của lượt bị bỏ với lỗi `Event version conflict`. Giờ lượt được giữ và chạy tiếp, không chạy lại. Test đóng băng tiến trình lâu hơn hạn giữ lượt.
 - **Bên trong:** `src/core/host.ts` dựng phòng cho cả extension và daemon (trước là hai bản gần giống nhau); `src/ui/viewModel.ts` và `src/ui/page.ts` tách khung chat khỏi VS Code, nhiều trang xem được cùng một phòng. Trang chat đã thử trong Chromium với hai tab; extension thử với `vscode` giả lập, chưa thử trong VS Code thật.
 
 ## 0.17.1
