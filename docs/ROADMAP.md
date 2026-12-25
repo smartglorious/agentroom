@@ -19,6 +19,11 @@
 - `DESIGN.md`: xem diff và merge worktree trong giao diện (4.1), tóm tắt ngữ cảnh dài (4.3), chọn mẫu đội (4.4), duyệt từng thao tác cho Codex (4.5), test trong VS Code thật (5.1), gói theo từng nền tảng (5.2).
 - `PLAN-R2.md`: đề xuất, chưa có mã.
 
+## Đã có mã, chưa nối vào extension hay daemon
+
+- **Runner tự gọi về hub qua WebSocket** (`MULTI-MACHINE.md` mục 11): chưa có cài đặt nào bật nó.
+- **Xem, đẩy thay đổi của worker trên máy từ xa** (`src/remote/git.ts`: `status`, `diff`, `commit-push`, `sync`): chưa có nút trong giao diện.
+
 ## Cần thử ở môi trường thật
 
-Mã đã có và có test tự động, nhưng chưa ai xác nhận: khung chat 0.17 trong VS Code thật, `/goal` chạy nhiều giờ, `/goal` và kiểm tra task với Codex thật, Telegram thật, và chế độ `durable` trên dữ liệu thật.
+Mã đã có và có test tự động, nhưng chưa ai xác nhận: liên kết bấm được trong tin hệ thống và tab của plugin (mới thử trong Chromium), khung chat 0.17 trong VS Code thật, `/goal` chạy nhiều giờ, `/goal` và kiểm tra task với Codex thật, Telegram thật, và chế độ `durable` trên dữ liệu thật.
