@@ -43,6 +43,8 @@ export class DurableTurnQueue {
   private readonly workflow: DurableWorkflowService;
   private readonly runs: SqliteRunRepository;
   private readonly now: () => number;
+  /** Renews one running turn of this process each. */
+  private readonly held = new Set<() => Promise<void>>();
 
   constructor(private readonly db: SqliteConnection, readonly workspaceId: string, options: DurableWorkflowOptions = {}) {
     this.workflow = new DurableWorkflowService(db, options);
@@ -67,6 +69,7 @@ export class DurableTurnQueue {
   }
 
   async claim(turn: DurableTurn, owner: string): Promise<ClaimedTurn | undefined> {
+    await this.renewHeld();
     const leased = await this.workflow.claim(this.workspaceId, turn.stepId, owner);
     if (!leased) return undefined;
     return { ...turn, step: await this.workflow.startClaimed(leased) };
@@ -88,22 +91,27 @@ export class DurableTurnQueue {
   keepAlive(turn: ClaimedTurn): () => Promise<void> {
     let active: Promise<void> | undefined;
     let stopped = false;
-    const timer = setInterval(() => {
-      if (stopped || active) return;
-      active = this.workflow.heartbeat(turn.step).then(
-        (step) => { turn.step = step; },
-        () => { stopped = true; clearInterval(timer); },
-      ).finally(() => { active = undefined; });
-    }, Math.max(50, Math.floor(this.workflow.leaseDuration / 3)));
+    const end = () => { stopped = true; clearInterval(timer); this.held.delete(renew); };
+    const renew = async () => {
+      if (stopped) return;
+      active ??= this.workflow.heartbeat(turn.step).then((step) => { turn.step = step; }, end).finally(() => { active = undefined; });
+      await active;
+    };
+    const timer = setInterval(() => { void renew(); }, Math.max(50, Math.floor(this.workflow.leaseDuration / 3)));
     timer.unref?.();
-    return async () => { stopped = true; clearInterval(timer); await active; };
+    this.held.add(renew);
+    return async () => { const last = active; end(); await last; };
   }
+
+  /** `recover` expires every lapsed lease. Right after this process was frozen (a laptop that slept) those are its own running turns, so they are renewed first. */
+  private async renewHeld(): Promise<void> { await Promise.all([...this.held].map((renew) => renew())); }
 
   async succeed(turn: ClaimedTurn): Promise<RunRecord> { return await this.workflow.succeed(turn.step); }
 
   async fail(turn: ClaimedTurn, error: unknown): Promise<RunRecord> { return await this.workflow.fail(turn.step, error); }
 
   async recoverable(): Promise<DurableTurn[]> {
+    await this.renewHeld();
     await this.workflow.recover(this.workspaceId);
     const result: DurableTurn[] = [];
     for (const run of await this.runs.active(this.workspaceId)) {

@@ -35,6 +35,24 @@ test("durable: one human message that wakes two workers runs both turns", async 
   }
 });
 
+test("durable: a process that was frozen longer than the lease (a laptop that slept) keeps its running turn", { timeout: 30_000 }, async () => {
+  const db = await SqliteConnection.open(join(mkdtempSync(join(tmpdir(), "ar-sleep-")), "agentroom.db"));
+  try {
+    await new SqliteMigrationRunner(db, schemaMigrations).apply();
+    await db.run("INSERT OR IGNORE INTO workspaces(id, name, root_uri, created_at, updated_at) VALUES ('w1', 'Workspace', 'file:///w1', 1, 1)");
+    const fake = new Fake(async (req) => { if (req.worker.id === "be") await new Promise((r) => setTimeout(r, 1_800)); return "[NOOP]"; });
+    const { room } = makeRoom(fake, { config: parseConfig(CFG), turnQueue: new DurableTurnQueue(db, "w1", { leaseMs: 900 }) });
+    room.post("user", "@be Việc dài");
+    await new Promise((r) => setTimeout(r, 400));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_100);
+    room.post("user", "@lead Việc ngắn");       // its claim looks for lapsed leases right after the machine wakes up
+    await idle(room);
+    const errors = room.snapshot().messages.filter((m) => m.from === "system" && /gặp lỗi/.test(m.text));
+    assert.deepEqual(errors.map((m) => m.text), []);
+    assert.deepEqual(fake.calls.map((c) => c.worker.id).sort(), ["be", "lead"], "nothing ran twice");
+  } finally { await db.close(); }
+});
+
 test("durable: a turn longer than its lease keeps the lease, so another worker's claim neither expires it nor makes it fail at the end", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "ar-lease-")), "agentroom.db");
   const db = await SqliteConnection.open(file);

@@ -83,11 +83,13 @@ const projectStep = async (tx: SqliteConnection, event: StoredEvent<StepPayload>
   if (event.type === "StepHeartbeat") {
     const payload = event.payload as StepHeartbeat;
     if (payload.expiresAt <= event.occurredAt) throw new Error("Step heartbeat must extend into the future");
+    // Also after the lease lapsed: whoever takes the step over clears the token first, so an owner that still has it lost nothing.
+    // Without this a computer that slept for longer than a lease would throw away the turn it wakes up in.
     const result = await tx.run(
       `UPDATE steps SET lease_expires_at = ?, version = ?, updated_at = ?
-       WHERE id = ? AND workspace_id = ? AND version = ? AND status IN ('leased', 'running') AND lease_token = ? AND lease_expires_at > ?`,
+       WHERE id = ? AND workspace_id = ? AND version = ? AND status IN ('leased', 'running') AND lease_token = ?`,
       [payload.expiresAt, event.aggregateVersion, event.occurredAt, event.aggregateId, event.workspaceId,
-        prior, payload.token, event.occurredAt],
+        prior, payload.token],
     );
     if (result.changes !== 1) throw new Error(`Step ${event.aggregateId} heartbeat has a stale lease`);
     return;
