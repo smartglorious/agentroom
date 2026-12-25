@@ -2,7 +2,7 @@
 
 Mỗi phiên bản có một mục ở đây **và** README được cập nhật cho khớp (bản cài `.vsix`, bảng tính năng, danh sách tài liệu, settings). `test/readme.test.ts` kiểm tra điều này.
 
-## Chưa phát hành
+## 0.17.0
 - **Giao diện chat gọn và dễ dùng hơn.** Trước đây với 5 worker và một yêu cầu duyệt, khung chat chỉ còn một phần nhỏ của thanh bên.
   - Mỗi worker là một nhãn nhỏ; bấm vào để xem chi tiết, đổi mức tự chủ, nhắn, mở hồ sơ hoặc dừng. Worker ở Full luôn có viền đỏ và chữ `⚡ Full`. Worker đang chạy hiện ngay trên ô nhập, kèm nút dừng.
   - Câu trả lời của worker hiển thị định dạng Markdown (tiêu đề, danh sách, bảng, khối mã có nút chép, liên kết http/https). Tin của bạn và tin hệ thống giữ nguyên văn.
