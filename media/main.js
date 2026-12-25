@@ -10,7 +10,7 @@
     const s = (EN && EN[key]) || key;
     return params ? s.replace(/\{(\w+)\}/g, (m, k) => (k in params ? String(params[k]) : m)) : s;
   };
-  const { inline, parse, approvalParts, mentionAt, matchWorkers } = globalThis.ARView;
+  const { inline, marks, parse, approvalParts, mentionAt, matchWorkers } = globalThis.ARView;
   const state = {
     approvals: [], approvalAt: 0, openWorker: null, stick: true, chatTop: 0, unread: 0, below: 0, loading: false,
     workers: [], plans: [], byId: new Map(), answers: new Map(), replyTo: null, statuses: {}, tasks: [], drafts: [], accounts: [], todayByWorker: {},
@@ -115,7 +115,7 @@
       if (x.t === "text") node.append(document.createTextNode(x.v));
       else if (x.t === "code") node.append(el("code", null, x.v));
       else if (x.t === "mention") node.append(mention(x.v));
-      else if (x.t === "link") { const a = el("a", null, x.v); a.href = x.href; a.title = x.href; node.append(a); }
+      else if (x.t === "link") { const a = el("a", null, x.v); a.href = x.href; a.title = x.href; a.target = "_blank"; a.rel = "noopener noreferrer"; node.append(a); }
       else node.append(tokensInto(el(x.t), x.c));
     }
     return node;
@@ -193,7 +193,7 @@
     const text = m.options ? m.options.question : m.text;
     if (m.from === "user" || m.from === "system") {
       body.classList.add("plain");
-      for (const part of text.split(/(@[\w-]+)/g)) body.append(part.startsWith("@") ? mention(part) : document.createTextNode(part));
+      tokensInto(body, marks(text));
     } else markdownInto(body, text);
     const quoted = m.replyTo ? state.byId.get(m.replyTo) : null;
     if (m.replyTo) {
@@ -950,7 +950,8 @@
         sec.append(el("h4", null, String(s.title)));
         if (!(s.rows || []).length && !s.form) sec.append(el("div", "meta", "—"));
         for (const r of s.rows || []) {
-          const row = el("div", "meta" + (r.level === "error" ? " err" : r.level === "warn" ? " warn" : ""), String(r.text));
+          const row = el("div", "meta" + (r.level === "error" ? " err" : r.level === "warn" ? " warn" : ""));
+          tokensInto(row, marks(String(r.text)).map((x) => (x.t === "link" ? x : { t: "text", v: x.v })));
           if (r.tag) row.prepend(el("span", "tag", String(r.tag)), " ");
           sec.append(row);
           if ((r.actions || []).length) {

@@ -105,6 +105,19 @@ test("git: a key that a worker committed and then deleted does not leave with th
   assert.equal(git(server, "log", "--all", "--format=%H", "--", "k.txt"), "");
 });
 
+test("git: after its work was pushed the checkout moves to the newest main; work that was not pushed stops it", async () => {
+  const { server, work, seed } = clone();
+  writeFileSync(join(work, "b.txt"), "b\n"); git(work, "commit", "--allow-empty", "-qm", "w"); await ok(runGit(work, push(server)));
+  // Merged by the owner as one commit, with one more change on the way.
+  git(seed, "fetch", "-q", server, "agentroom/g1"); git(seed, "merge", "-q", "--squash", "FETCH_HEAD"); writeFileSync(join(seed, "c.txt"), "c\n"); git(seed, "add", "-A"); git(seed, "commit", "-qm", "merged"); git(seed, "push", "-q", server, "main");
+  writeFileSync(join(work, "later.txt"), "x");
+  assert.match(await no(runGit(work, { op: "sync", base: "main" })), /chưa được đẩy/); assert.ok(existsSync(join(work, "later.txt")));
+  await ok(runGit(work, push(server, { branch: "agentroom/g2" })));
+  assert.equal((await ok(runGit(work, { op: "sync", base: "main" }))).sha, git(server, "rev-parse", "main"));
+  assert.equal(git(work, "status", "--porcelain"), ""); assert.ok(!existsSync(join(work, "later.txt")), "that is on agentroom/g2 now");
+  assert.deepEqual((await ok(runGit(work, { op: "status", base: "main" }))).changes, []);
+});
+
 test("git: an unfinished merge is not published", async () => {
   const { server, work, seed } = clone();
   writeFileSync(join(seed, "a.txt"), "kia\n"); git(seed, "commit", "-qam", "2"); git(seed, "push", "-q", server, "main");

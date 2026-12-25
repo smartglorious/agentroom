@@ -10,6 +10,8 @@ import { isAbsolute, join, resolve } from "node:path";
 export type GitOp =
   | { op: "status"; base?: string }
   | { op: "diff"; base?: string; path?: string }
+  /** Moves the checkout to the newest `base`. Refused while it holds anything that was never pushed. */
+  | { op: "sync"; base: string }
   | {
       op: "commit-push";
       base: string;
@@ -70,6 +72,7 @@ export async function runGit(cwd: string, op: GitOp): Promise<GitResult> {
     if (op.op === "commit-push" && (!BRANCH.test(op.branch) || op.branch.includes("..") || op.branch.endsWith(".lock") || op.branch.endsWith("."))) throw new Error("Chỉ đẩy được lên nhánh agentroom/<tên>");
     const from = (await git(op.base ? ["merge-base", "HEAD", `refs/remotes/origin/${op.base}`] : ["rev-parse", "--verify", "HEAD"])).trim();
     const tree = await snapshot(git, cwd);
+    if (op.op === "sync") return { ok: true, data: await sync(git, op.base, from, tree) };
     if (op.op === "diff") {
       const diff = await git([...DIFF, "-p", from, tree, "--", ...(op.path === undefined ? [] : [op.path])]);
       return { ok: true, data: { diff: diff.slice(0, MAX_DIFF), ...(diff.length > MAX_DIFF ? { cut: true } : {}) } };
@@ -119,6 +122,20 @@ async function publish(git: Run, op: Extract<GitOp, { op: "commit-push" }>, from
   await git(["push", "--no-verify", "--quiet", op.url, `${sha}:refs/heads/${op.branch}`], { env: auth, timeout: 600_000 });
   await git(["update-ref", ref, sha]);
   return { sha };
+}
+
+async function sync(git: Run, base: string, from: string, tree: string): Promise<GitData> {
+  const treeOf = async (c: string) => (await git(["rev-parse", `${c}^{tree}`])).trim();
+  const pushed = (await git(["for-each-ref", "--format=%(objectname)", "refs/agentroom/pushed"])).split("\n").filter(Boolean);
+  let saved = (await treeOf(from)) === tree;
+  for (const c of pushed) saved ||= (await treeOf(c)) === tree;
+  if (!saved) throw new Error("Còn thay đổi chưa được đẩy lên, nên chưa chuyển sang bản mới");
+  await git(["fetch", "--quiet", "origin"], { timeout: 600_000 });
+  // New files count as tracked first, so those that are not in the new version go away with the rest.
+  const top = (await git(["rev-parse", "--show-toplevel"])).trim();
+  await git(["-C", top, "add", "-A"]);
+  await git(["-C", top, "checkout", "--quiet", "--force", "-B", base, `refs/remotes/origin/${base}`]);
+  return { sha: (await git(["rev-parse", "HEAD"])).trim() };
 }
 
 /** Files that may hold a password or a key. Finds the usual shapes only. */
