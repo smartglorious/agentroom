@@ -8,6 +8,7 @@ Nền để chạy phòng ở nơi khác ngoài VS Code. Người dùng extensio
 - **`nativeApi: true`** cho account có `baseUrl` là cổng trung chuyển tới chính nhà cung cấp: giữ tên model, `effort` và cách làm mới session nghỉ lâu. `baseUrl` không kèm `nativeApi` chạy như trước.
 - **Account Codex dùng được `baseUrl` + `authTokenEnv`** (trước đây bị bỏ qua). Thiếu token thì từ chối chạy; key OpenAI trong môi trường không bị gửi sang endpoint đó. Chưa kiểm chứng với Codex thật.
 - **Sửa mất lượt khi máy ngủ (chế độ `durable`):** máy ngủ hoặc bị treo lâu hơn 30 giây giữa một lượt thì khi tỉnh lại, kết quả của lượt bị bỏ với lỗi `Event version conflict`. Giờ lượt được giữ và chạy tiếp, không chạy lại. Test đóng băng tiến trình lâu hơn hạn giữ lượt.
+- **Hub xem và đẩy được thay đổi của worker trên máy từ xa** (`src/remote/git.ts`): xem danh sách, xem diff, hoặc gom thành một commit rồi đẩy lên nhánh `agentroom/<tên>`. Không đẩy lên nhánh khác, không ghi đè commit của người khác, không đụng tới nhánh hay index của worker, và dừng lại khi thấy file giống có mật khẩu hoặc key. Worker không có tool nào gọi việc này; extension và daemon chưa dùng.
 - **Bên trong:** `src/core/host.ts` dựng phòng cho cả extension và daemon (trước là hai bản gần giống nhau); `src/ui/viewModel.ts` và `src/ui/page.ts` tách khung chat khỏi VS Code, nhiều trang xem được cùng một phòng. Trang chat đã thử trong Chromium với hai tab; extension thử với `vscode` giả lập, chưa thử trong VS Code thật.
 
 ## 0.17.1

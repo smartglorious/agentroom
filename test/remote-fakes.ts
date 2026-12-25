@@ -1,5 +1,11 @@
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { AgentAdapter, TurnRequest, TurnResult, approvalAllowed, approvalReason } from "../src/adapters/types";
 import { RateLimitError } from "../src/core/scheduler";
+import { ensureWorktree } from "../src/core/worktree";
+import type { ProcessLike } from "../src/remote/host";
+import { encode } from "../src/remote/protocol";
+import { Runner } from "../src/remote/runner";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -58,3 +64,28 @@ export const scripted: AgentAdapter = {
     };
   },
 };
+
+/** A runner living in this process, wired to the hub through two pipes instead of ssh. */
+export function inProcess(home: string, adapter: AgentAdapter = scripted, extra: { noise?: boolean; deaf?: boolean } = {}) {
+  const runners: Runner[] = [];
+  const spawn = (): ProcessLike => {
+    const toRunner = new PassThrough(), fromRunner = new PassThrough(), err = new PassThrough();
+    const ev = new EventEmitter();
+    if (extra.noise) fromRunner.write("Welcome to the box\nmotd: patches pending\n");
+    const info = { node: "22.0.0", platform: "linux", arch: "x64", hostname: "box", home, claude: "/usr/bin/claude" };
+    if (extra.deaf) {
+      // says ready, then never answers anything (a half-dead ssh link)
+      fromRunner.write(encode({ t: "ready", v: 1, ...info }));
+    } else {
+      const r = new Runner(toRunner, fromRunner, { home, ensureWorktree, makeAdapter: () => adapter, info });
+      runners.push(r);
+      void r.run();
+    }
+    return {
+      stdin: toRunner, stdout: fromRunner, stderr: err,
+      kill: () => { toRunner.end(); fromRunner.end(); ev.emit("exit", 143); },
+      on: ((e: string, cb: (...a: any[]) => void) => ev.on(e, cb)) as ProcessLike["on"],
+    };
+  };
+  return { spawn, runners };
+}

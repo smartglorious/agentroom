@@ -9,7 +9,8 @@ import { RateLimitError, isRateLimit } from "../core/scheduler";
 import { SkillInfo, buildPlugin } from "../core/skills";
 import { Account, Provider, Worker } from "../core/types";
 import { expandHome } from "../core/worktree";
-import { CheckMessage, HubToRunner, LineDecoder, ReadyInfo, PROTOCOL_VERSION, TurnMessage, RunnerToHub, b64, encode, unb64 } from "./protocol";
+import { type GitResult, runGit } from "./git";
+import { CheckMessage, GitMessage, HubToRunner, LineDecoder, ReadyInfo, PROTOCOL_VERSION, TurnMessage, RunnerToHub, b64, encode, unb64 } from "./protocol";
 
 export interface RunnerDeps {
   makeAdapter(provider: Provider, turn: TurnMessage): AgentAdapter;
@@ -79,6 +80,7 @@ export class Runner {
     switch (m.t) {
       case "turn": void this.runTurn(m); break;
       case "check": void this.runCheck(m); break;
+      case "git": void this.runGit(m); break;
       case "abort": {
         this.checks.get(m.id)?.abort();
         const t = this.turns.get(m.id);
@@ -145,6 +147,16 @@ export class Runner {
       this.checks.delete(m.id);
     }
     this.send({ t: "check-result", id: m.id, result });
+  }
+
+  private async runGit(m: GitMessage) {
+    let result: GitResult;
+    try {
+      const base = expandHome(m.base, this.deps.home);
+      if (!existsSync(base)) throw new Error(`Thư mục repo không tồn tại trên máy này: ${base}`);
+      result = await runGit(await this.deps.ensureWorktree(base, m.worker), m.op);
+    } catch (e) { result = { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+    this.send({ t: "git-result", id: m.id, result });
   }
 
   // ---- turns ----
